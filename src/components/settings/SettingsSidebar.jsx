@@ -82,38 +82,48 @@ export const organizationSettingsNav = [
   },
 ];
 
-export const SettingsSidebar = ({ type = 'individual', activeRoute = '' }) => {
+export const SettingsSidebar = ({ type = 'individual', activeRoute = '', mobileOnly = false }) => {
   const { navigate, currentPath } = useRouter();
   const effectiveRoute = activeRoute || currentPath;
   const sections = type === 'organization' ? organizationSettingsNav : individualSettingsNav;
 
+  const mobileTabs = (
+    <div className="flex items-center gap-1.5 overflow-x-auto pb-2 border-b border-surface-border scrollbar-none">
+      {sections.flatMap((s) => s.items).map((item) => {
+        const Icon = item.icon;
+        const isActive = effectiveRoute === item.route;
+        return (
+          <button
+            key={item.id}
+            type="button"
+            onClick={() => navigate(item.route)}
+            className={`
+              px-3 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap flex items-center gap-1.5 transition-colors cursor-pointer
+              ${
+                isActive
+                  ? 'bg-brand-50 text-brand-800 border border-brand-200 shadow-xs'
+                  : 'text-charcoal-600 hover:text-charcoal-900 hover:bg-canvas-subtle bg-white border border-surface-border'
+              }
+              ${item.isDanger && !isActive ? 'hover:text-status-danger-text' : ''}
+            `}
+          >
+            <Icon className="w-3.5 h-3.5 shrink-0" />
+            <span>{item.label}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+
+  if (mobileOnly) {
+    return <nav aria-label="Settings quick navigation">{mobileTabs}</nav>;
+  }
+
   return (
     <nav aria-label="Settings navigation" className="space-y-6">
       {/* Mobile Horizontal Tabs */}
-      <div className="lg:hidden flex items-center gap-1.5 overflow-x-auto pb-2 border-b border-surface-border scrollbar-none">
-        {sections.flatMap((s) => s.items).map((item) => {
-          const Icon = item.icon;
-          const isActive = effectiveRoute === item.route;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => navigate(item.route)}
-              className={`
-                px-3 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap flex items-center gap-1.5 transition-colors cursor-pointer
-                ${
-                  isActive
-                    ? 'bg-brand-50 text-brand-800 border border-brand-200 shadow-xs'
-                    : 'text-charcoal-600 hover:text-charcoal-900 hover:bg-canvas-subtle bg-white border border-surface-border'
-                }
-                ${item.isDanger && !isActive ? 'hover:text-status-danger-text' : ''}
-              `}
-            >
-              <Icon className="w-3.5 h-3.5 shrink-0" />
-              <span>{item.label}</span>
-            </button>
-          );
-        })}
+      <div className="lg:hidden">
+        {mobileTabs}
       </div>
 
       {/* Desktop Vertical Menu */}

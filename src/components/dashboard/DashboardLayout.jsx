@@ -57,14 +57,14 @@ export const DashboardLayout = ({
 
   return (
     <div className="min-h-screen bg-canvas text-charcoal font-sans flex flex-col antialiased">
-      <div className="flex-1 flex w-full max-w-full overflow-x-hidden">
+      <div className="flex-1 flex w-full">
         {/* Desktop / Tablet Sidebar */}
         <DashboardSidebar
           collapsed={sidebarCollapsed}
           onToggleCollapse={() => setSidebarCollapsed(!sidebarCollapsed)}
           activeRoute={activeRoute}
           userProfile={dashboardData.profile}
-          className="hidden md:flex sticky top-0 h-screen"
+          className="hidden md:flex sticky top-0 h-screen shrink-0"
         />
 
         {/* Mobile Navigation Drawer */}
@@ -81,12 +81,13 @@ export const DashboardLayout = ({
               activeRoute={activeRoute}
               userProfile={dashboardData.profile}
               className="border-none w-full h-full"
+              onItemClick={() => setMobileMenuOpen(false)}
             />
           </div>
         </Drawer>
 
         {/* Main Content Area */}
-        <div className="flex-1 flex flex-col min-w-0">
+        <div className="flex-1 flex flex-col min-w-0 overflow-x-hidden">
           <DashboardTopbar
             breadcrumbItems={breadcrumbItems}
             onMenuClick={() => setMobileMenuOpen(true)}
