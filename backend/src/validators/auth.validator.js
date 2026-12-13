@@ -102,6 +102,54 @@ export const sessionIdParamSchema = {
   }),
 };
 
+export const googleAuthSchema = {
+  body: z.object({
+    credential: z.string({ required_error: 'Google credential is required' }).min(1, 'Google credential is required'),
+    accountType: z.enum(['INDIVIDUAL', 'ORGANIZATION']).optional(),
+  }),
+};
+
+export const verifyEmailOtpSchema = {
+  body: z.object({
+    email: z
+      .string({ required_error: 'Email is required' })
+      .trim()
+      .email('Invalid email address format')
+      .toLowerCase(),
+    otp: z
+      .string({ required_error: 'OTP is required' })
+      .length(6, 'OTP must be exactly 6 digits')
+      .regex(/^\d{6}$/, 'OTP must contain only numbers'),
+  }),
+};
+
+export const resendOtpSchema = {
+  body: z.object({
+    email: z
+      .string({ required_error: 'Email is required' })
+      .trim()
+      .email('Invalid email address format')
+      .toLowerCase(),
+    purpose: z.enum(['EMAIL_VERIFICATION', 'PASSWORD_RESET'], {
+      required_error: 'Purpose must be either EMAIL_VERIFICATION or PASSWORD_RESET',
+    }),
+  }),
+};
+
+export const verifyPasswordResetOtpSchema = {
+  body: z.object({
+    email: z
+      .string({ required_error: 'Email is required' })
+      .trim()
+      .email('Invalid email address format')
+      .toLowerCase(),
+    otp: z
+      .string({ required_error: 'OTP is required' })
+      .length(6, 'OTP must be exactly 6 digits')
+      .regex(/^\d{6}$/, 'OTP must contain only numbers'),
+  }),
+};
+
 export default {
   registerSchema,
   loginSchema,
@@ -112,4 +160,8 @@ export default {
   resetPasswordSchema,
   changePasswordSchema,
   sessionIdParamSchema,
+  googleAuthSchema,
+  verifyEmailOtpSchema,
+  resendOtpSchema,
+  verifyPasswordResetOtpSchema,
 };

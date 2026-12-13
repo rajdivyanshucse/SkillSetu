@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
-import { motion } from 'framer-motion';
-import { ArrowRight, Lock, Mail, AlertCircle, CheckCircle2 } from 'lucide-react';
+import { AlertCircle } from 'lucide-react';
 import { useRouter, Link } from '../../router/Router';
 import { AuthLayout } from '../../components/auth/AuthLayout';
 import { AuthHeader } from '../../components/auth/AuthHeader';
@@ -11,16 +10,24 @@ import { Button } from '../../components/ui/Button';
 import { AuthDivider } from '../../components/auth/AuthDivider';
 import { SocialAuthButton } from '../../components/auth/SocialAuthButton';
 import { useToast } from '../../components/ui/Toast';
+import { useAuth } from '../../context/AuthContext';
+import { useGoogleAuth } from '../../hooks/useGoogleAuth';
 
 export const LoginPage = () => {
   const { navigate } = useRouter();
   const { addToast } = useToast();
+  const { login } = useAuth();
+  const { isGoogleLoading, isGsiReady, hasClientId, triggerGoogleSignIn, hiddenButtonRef } = useGoogleAuth({
+    accountType: 'INDIVIDUAL',
+    buttonText: 'continue_with',
+  });
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [rememberMe, setRememberMe] = useState(true);
   const [errors, setErrors] = useState({});
   const [isLoading, setIsLoading] = useState(false);
+  const [apiError, setApiError] = useState(null);
 
   const validate = () => {
     const errs = {};
@@ -40,33 +47,37 @@ export const LoginPage = () => {
     return Object.keys(errs).length === 0;
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     if (!validate()) return;
 
     setIsLoading(true);
-    setTimeout(() => {
-      setIsLoading(false);
+    setApiError(null);
+
+    try {
+      const data = await login({ email, password });
       addToast({
         title: 'Authentication Successful',
         message: 'Welcome back to SkillSetu Intelligence OS.',
         type: 'success',
       });
-      navigate('/dashboard');
-    }, 800);
-  };
 
-  const handleGoogleAuth = () => {
-    setIsLoading(true);
-    setTimeout(() => {
-      setIsLoading(false);
+      if (data.user?.accountType === 'ORGANIZATION') {
+        navigate('/organization');
+      } else {
+        navigate('/dashboard');
+      }
+    } catch (err) {
+      const errorMessage = err.message || 'Invalid email or password.';
+      setApiError(errorMessage);
       addToast({
-        title: 'Google Account Connected',
-        message: 'Signed in via Google Workspace.',
-        type: 'success',
+        title: 'Sign In Failed',
+        message: errorMessage,
+        type: 'error',
       });
-      navigate('/dashboard');
-    }, 600);
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   return (
@@ -78,11 +89,39 @@ export const LoginPage = () => {
           subtitle="Continue your SkillSetu career & workforce intelligence journey."
         />
 
-        <SocialAuthButton
-          provider="google"
-          onClick={handleGoogleAuth}
-          disabled={isLoading}
-        />
+        {apiError && (
+          <div className="p-3 bg-red-50 border border-red-200 rounded-sm text-red-700 text-xs flex items-start gap-2">
+            <AlertCircle className="w-4 h-4 text-red-500 shrink-0 mt-0.5" />
+            <div className="flex-1">
+              <span className="font-medium">{apiError}</span>
+            </div>
+          </div>
+        )}
+
+        <div className="relative w-full min-h-[40px]">
+          {(!hasClientId || !isGsiReady) ? (
+            <SocialAuthButton
+              provider="google"
+              label="Continue with Google"
+              onClick={triggerGoogleSignIn}
+              disabled={isLoading || isGoogleLoading}
+            />
+          ) : (
+            <div className="pointer-events-none absolute inset-0 z-0">
+              <SocialAuthButton
+                provider="google"
+                label="Continue with Google"
+                disabled={isLoading || isGoogleLoading}
+              />
+            </div>
+          )}
+          <div
+            ref={hiddenButtonRef}
+            className={`relative z-10 w-full flex justify-center ${
+              isLoading || isGoogleLoading ? 'pointer-events-none opacity-60' : ''
+            }`}
+          />
+        </div>
 
         <AuthDivider text="OR" />
 
@@ -95,10 +134,11 @@ export const LoginPage = () => {
             onChange={(e) => {
               setEmail(e.target.value);
               if (errors.email) setErrors({ ...errors, email: null });
+              if (apiError) setApiError(null);
             }}
             error={errors.email}
             required
-            disabled={isLoading}
+            disabled={isLoading || isGoogleLoading}
           />
 
           <div className="space-y-1">
@@ -109,10 +149,11 @@ export const LoginPage = () => {
               onChange={(e) => {
                 setPassword(e.target.value);
                 if (errors.password) setErrors({ ...errors, password: null });
+                if (apiError) setApiError(null);
               }}
               error={errors.password}
               required
-              disabled={isLoading}
+              disabled={isLoading || isGoogleLoading}
             />
           </div>
 
@@ -121,7 +162,7 @@ export const LoginPage = () => {
               label="Remember this browser"
               checked={rememberMe}
               onChange={(e) => setRememberMe(e.target.checked)}
-              disabled={isLoading}
+              disabled={isLoading || isGoogleLoading}
             />
             <Link
               href="/forgot-password"
@@ -136,6 +177,7 @@ export const LoginPage = () => {
             variant="primary"
             size="lg"
             isLoading={isLoading}
+            disabled={isGoogleLoading}
             className="w-full justify-center mt-2"
           >
             Sign In
@@ -150,6 +192,39 @@ export const LoginPage = () => {
           >
             Create account
           </Link>
+        </div>
+
+        {/* Demo Credentials Quick-Fill for Evaluators */}
+        <div className="pt-2 border-t border-surface-border space-y-2">
+          <p className="text-[11px] font-semibold text-charcoal-500 uppercase tracking-wider text-center">
+            Demo Evaluation Accounts
+          </p>
+          <div className="flex flex-col sm:flex-row gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setEmail('alex.morgan@candidate.example.com');
+                setPassword('Password123!');
+                setErrors({});
+                if (apiError) setApiError(null);
+              }}
+              className="flex-1 py-1.5 px-2 bg-canvas-subtle hover:bg-canvas border border-surface-border rounded text-[11px] text-charcoal-700 hover:text-charcoal-900 font-medium transition-colors cursor-pointer text-center"
+            >
+              Demo Individual
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setEmail('admin@apextech.example.com');
+                setPassword('Password123!');
+                setErrors({});
+                if (apiError) setApiError(null);
+              }}
+              className="flex-1 py-1.5 px-2 bg-canvas-subtle hover:bg-canvas border border-surface-border rounded text-[11px] text-charcoal-700 hover:text-charcoal-900 font-medium transition-colors cursor-pointer text-center"
+            >
+              Demo Organization
+            </button>
+          </div>
         </div>
       </div>
     </AuthLayout>

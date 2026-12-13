@@ -31,6 +31,32 @@ const env = {
   passwordResetExpiresMinutes: Number.parseInt(process.env.PASSWORD_RESET_EXPIRES_MINUTES || '60', 10),
   authCookieSecure: process.env.AUTH_COOKIE_SECURE === 'true',
 
+  // Google OAuth Configuration
+  google: {
+    clientId: (process.env.GOOGLE_CLIENT_ID || '').replace(/^["']|["']$/g, '').trim(),
+    clientSecret: (process.env.GOOGLE_CLIENT_SECRET || '').replace(/^["']|["']$/g, '').trim(),
+  },
+
+  // SMTP Email Configuration
+  smtp: {
+    host: process.env.SMTP_HOST || '',
+    port: Number.parseInt(process.env.SMTP_PORT || '587', 10),
+    secure: process.env.SMTP_SECURE === 'true',
+    user: process.env.SMTP_USER || '',
+    pass: process.env.SMTP_PASS || '',
+    from: process.env.EMAIL_FROM || 'SkillSetu <noreply@skillsetu.com>',
+  },
+
+  // OTP Configuration
+  otp: {
+    expiresMinutes: Number.parseInt(process.env.OTP_EXPIRES_MINUTES || '10', 10),
+    maxAttempts: Number.parseInt(process.env.OTP_MAX_ATTEMPTS || '5', 10),
+    resendCooldownSeconds: Number.parseInt(process.env.OTP_RESEND_COOLDOWN_SECONDS || '60', 10),
+  },
+
+  // Development Helpers
+  authDevShowOtp: process.env.AUTH_DEV_SHOW_OTP === 'true',
+
   // Rate Limiting
   rateLimit: {
     windowMs: Number.parseInt(process.env.RATE_LIMIT_WINDOW_MS || '900000', 10),

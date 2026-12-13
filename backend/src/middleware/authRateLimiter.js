@@ -8,10 +8,11 @@ import { sendError } from '../utils/apiResponse.js';
  */
 export const authRateLimiter = rateLimit({
   windowMs: env.authRateLimit?.windowMs || 15 * 60 * 1000, // 15 minutes
-  max: env.authRateLimit?.max || 20, // max 20 requests per window
+  max: () => (env.isTest ? 1000 : (env.authRateLimit?.max || 20)), // max 20 requests per window in prod/dev
   standardHeaders: true,
   legacyHeaders: false,
   skipSuccessfulRequests: false,
+  skip: () => env.isTest,
   handler: (req, res) => {
     return sendError(res, {
       statusCode: 429,

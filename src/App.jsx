@@ -1,6 +1,8 @@
 import React from 'react';
 import { Router, useRouter } from './router/Router';
 import { ToastProvider } from './components/ui/Toast';
+import { AuthProvider } from './context/AuthContext';
+import { ProtectedRoute } from './components/auth/ProtectedRoute';
 import { PublicLayout } from './components/layout/PublicLayout';
 import { OnboardingProvider } from './components/onboarding/OnboardingContext';
 import { OrganizationOnboardingProvider } from './components/organization-onboarding/OrganizationOnboardingContext';
@@ -169,8 +171,19 @@ const AppRoutes = () => {
   if (currentPath === '/intelligence') {
     return <ExecutiveIntelligencePage />;
   }
-  if (currentPath === '/dashboard/recommendations' || currentPath === '/organization/recommendations') {
-    return <RecommendationsIntelligencePage />;
+  if (currentPath === '/dashboard/recommendations') {
+    return (
+      <ProtectedRoute allowedAccountType="INDIVIDUAL">
+        <RecommendationsIntelligencePage />
+      </ProtectedRoute>
+    );
+  }
+  if (currentPath === '/organization/recommendations') {
+    return (
+      <ProtectedRoute allowedAccountType="ORGANIZATION">
+        <RecommendationsIntelligencePage />
+      </ProtectedRoute>
+    );
   }
   if (currentPath === '/admin' || currentPath === '/admin/data-quality') {
     return <DataQualityDashboardPage />;
@@ -187,7 +200,11 @@ const AppRoutes = () => {
     currentPath.length > '/dashboard/learning/path/'.length
   ) {
     const pathId = currentPath.replace('/dashboard/learning/path/', '').split('/')[0].split('?')[0].trim();
-    return <LearningPathDetailPage pathId={pathId} />;
+    return (
+      <ProtectedRoute allowedAccountType="INDIVIDUAL">
+        <LearningPathDetailPage pathId={pathId} />
+      </ProtectedRoute>
+    );
   }
 
   // Parameterized workforce scenario detail route: /organization/planning/scenarios/:scenarioId
@@ -196,13 +213,21 @@ const AppRoutes = () => {
     currentPath.length > '/organization/planning/scenarios/'.length
   ) {
     const scenarioId = currentPath.replace('/organization/planning/scenarios/', '').trim();
-    return <WorkforceScenarioDetailPage scenarioId={scenarioId} />;
+    return (
+      <ProtectedRoute allowedAccountType="ORGANIZATION">
+        <WorkforceScenarioDetailPage scenarioId={scenarioId} />
+      </ProtectedRoute>
+    );
   }
 
   // Parameterized talent role detail route: /organization/talent/roles/:roleId
   if (currentPath.startsWith('/organization/talent/roles/') && currentPath.length > '/organization/talent/roles/'.length) {
     const roleId = currentPath.replace('/organization/talent/roles/', '').trim();
-    return <TalentRoleDetailPage roleId={roleId} />;
+    return (
+      <ProtectedRoute allowedAccountType="ORGANIZATION">
+        <TalentRoleDetailPage roleId={roleId} />
+      </ProtectedRoute>
+    );
   }
 
   // Parameterized talent candidate detail route: /organization/talent/:candidateId
@@ -214,19 +239,31 @@ const AppRoutes = () => {
     currentPath !== '/organization/talent/shortlist'
   ) {
     const candidateId = currentPath.replace('/organization/talent/', '').trim();
-    return <CandidateDetailPage candidateId={candidateId} />;
+    return (
+      <ProtectedRoute allowedAccountType="ORGANIZATION">
+        <CandidateDetailPage candidateId={candidateId} />
+      </ProtectedRoute>
+    );
   }
 
   // Parameterized skill gap detail route: /dashboard/skill-gaps/:skillId
   if (currentPath.startsWith('/dashboard/skill-gaps/') && currentPath.length > '/dashboard/skill-gaps/'.length) {
     const skillId = currentPath.replace('/dashboard/skill-gaps/', '').trim();
-    return <SkillGapDetailPage skillId={skillId} />;
+    return (
+      <ProtectedRoute allowedAccountType="INDIVIDUAL">
+        <SkillGapDetailPage skillId={skillId} />
+      </ProtectedRoute>
+    );
   }
 
   // Parameterized career roadmap skill detail route: /dashboard/career-roadmap/skill/:skillId
   if (currentPath.startsWith('/dashboard/career-roadmap/skill/') && currentPath.length > '/dashboard/career-roadmap/skill/'.length) {
     const skillId = currentPath.replace('/dashboard/career-roadmap/skill/', '').trim();
-    return <RoadmapSkillPage skillId={skillId} />;
+    return (
+      <ProtectedRoute allowedAccountType="INDIVIDUAL">
+        <RoadmapSkillPage skillId={skillId} />
+      </ProtectedRoute>
+    );
   }
 
   // Parameterized career roadmap stage detail route: /dashboard/career-roadmap/:roadmapId
@@ -236,13 +273,21 @@ const AppRoutes = () => {
     !currentPath.startsWith('/dashboard/career-roadmap/skill/')
   ) {
     const roadmapId = currentPath.replace('/dashboard/career-roadmap/', '').trim();
-    return <RoadmapDetailPage roadmapId={roadmapId} />;
+    return (
+      <ProtectedRoute allowedAccountType="INDIVIDUAL">
+        <RoadmapDetailPage roadmapId={roadmapId} />
+      </ProtectedRoute>
+    );
   }
 
   // Parameterized opportunity detail route: /dashboard/jobs/:jobId
   if (currentPath.startsWith('/dashboard/jobs/') && currentPath.length > '/dashboard/jobs/'.length) {
     const jobId = currentPath.replace('/dashboard/jobs/', '').trim();
-    return <OpportunityDetailPage jobId={jobId} />;
+    return (
+      <ProtectedRoute allowedAccountType="INDIVIDUAL">
+        <OpportunityDetailPage jobId={jobId} />
+      </ProtectedRoute>
+    );
   }
 
   // Parameterized compensation role detail route: /dashboard/compensation/roles/:roleId
@@ -251,204 +296,242 @@ const AppRoutes = () => {
     currentPath.length > '/dashboard/compensation/roles/'.length
   ) {
     const roleId = currentPath.replace('/dashboard/compensation/roles/', '').trim();
-    return <CompensationRoleDetailPage roleId={roleId} />;
+    return (
+      <ProtectedRoute allowedAccountType="INDIVIDUAL">
+        <CompensationRoleDetailPage roleId={roleId} />
+      </ProtectedRoute>
+    );
   }
 
   // Phase 9, 10 & 11 Organization Workspace & Intelligence Routes
-  switch (currentPath) {
-    case '/organization/onboarding':
-      return <OrganizationOnboardingStartPage />;
-    case '/organization/onboarding/company':
-      return <OrganizationOnboardingProfilePage />;
-    case '/organization/onboarding/industry':
-      return <OrganizationOnboardingIndustryPage />;
-    case '/organization/onboarding/workforce':
-      return <OrganizationOnboardingWorkforcePage />;
-    case '/organization/onboarding/skills':
-      return <OrganizationOnboardingSkillsPage />;
-    case '/organization/onboarding/priorities':
-      return <OrganizationOnboardingPrioritiesPage />;
-    case '/organization/onboarding/future-skills':
-      return <OrganizationOnboardingFutureSkillsPage />;
-    case '/organization/onboarding/preferences':
-      return <OrganizationOnboardingPreferencesPage />;
-    case '/organization/onboarding/review':
-      return <OrganizationOnboardingReviewPage />;
-    case '/organization/onboarding/complete':
-      return <OrganizationOnboardingCompletePage />;
-    case '/organization/profile':
-      return <OrganizationProfilePage />;
-    case '/organization/dashboard':
-      return <OrganizationDashboardPage />;
-    case '/organization/workforce':
-    case '/organization/skills':
-      return <WorkforceOverviewPage />;
-    case '/organization/talent':
-      return <TalentDiscoveryPage />;
-    case '/organization/talent/compare':
-      return <TalentComparePage />;
-    case '/organization/talent/shortlist':
-      return <TalentShortlistPage />;
-    case '/organization/talent/roles':
-      return <TalentRolesPage />;
-    case '/organization/skill-gaps':
-      return <WorkforcePlanningSkillsPage />;
-    case '/organization/future-skills':
-      return <OrganizationGrowthCapabilitiesPage />;
-    case '/organization/planning':
-      return <WorkforcePlanningPage />;
-    case '/organization/planning/skills':
-      return <WorkforcePlanningSkillsPage />;
-    case '/organization/planning/scenarios':
-      return <WorkforcePlanningScenariosPage />;
-    case '/organization/planning/roadmap':
-      return <WorkforcePlanningRoadmapPage />;
-    case '/organization/compensation':
-      return <OrganizationCompensationPage />;
-    case '/organization/compensation/roles':
-      return <OrganizationCompensationRolesPage />;
-    case '/organization/compensation/skills':
-      return <OrganizationCompensationSkillsPage />;
-    case '/organization/growth':
-      return <OrganizationGrowthPage />;
-    case '/organization/growth/capabilities':
-      return <OrganizationGrowthCapabilitiesPage />;
-    case '/organization/growth/development':
-      return <OrganizationDevelopmentPage />;
-    case '/organization/learning':
-      return <OrganizationLearningPage />;
-    case '/organization/learning/programs':
-      return <OrganizationLearningProgramsPage />;
-    case '/organization/learning/capabilities':
-      return <OrganizationLearningCapabilitiesPage />;
-    case '/organization/settings':
-      return <OrganizationSettingsPage />;
-    case '/organization/settings/company':
-      return <OrganizationCompanySettingsPage />;
-    case '/organization/settings/members':
-      return <OrganizationMembersSettingsPage />;
-    case '/organization/settings/notifications':
-      return <OrganizationNotificationSettingsPage />;
-    case '/organization/settings/workforce':
-      return <OrganizationWorkforceSettingsPage />;
-    case '/organization/settings/privacy':
-      return <OrganizationPrivacySettingsPage />;
-    case '/organization/settings/appearance':
-      return <OrganizationAppearanceSettingsPage />;
-    case '/organization/settings/activity':
-      return <OrganizationActivityPage />;
-    case '/organization/settings/support':
-      return <OrganizationSupportPage />;
-    default:
-      break;
+  const renderOrganizationRoute = () => {
+    switch (currentPath) {
+      case '/organization/onboarding':
+        return <OrganizationOnboardingStartPage />;
+      case '/organization/onboarding/company':
+        return <OrganizationOnboardingProfilePage />;
+      case '/organization/onboarding/industry':
+        return <OrganizationOnboardingIndustryPage />;
+      case '/organization/onboarding/workforce':
+        return <OrganizationOnboardingWorkforcePage />;
+      case '/organization/onboarding/skills':
+        return <OrganizationOnboardingSkillsPage />;
+      case '/organization/onboarding/priorities':
+        return <OrganizationOnboardingPrioritiesPage />;
+      case '/organization/onboarding/future-skills':
+        return <OrganizationOnboardingFutureSkillsPage />;
+      case '/organization/onboarding/preferences':
+        return <OrganizationOnboardingPreferencesPage />;
+      case '/organization/onboarding/review':
+        return <OrganizationOnboardingReviewPage />;
+      case '/organization/onboarding/complete':
+        return <OrganizationOnboardingCompletePage />;
+      case '/organization/profile':
+        return <OrganizationProfilePage />;
+      case '/organization/dashboard':
+      case '/organization':
+        return <OrganizationDashboardPage />;
+      case '/organization/workforce':
+      case '/organization/skills':
+        return <WorkforceOverviewPage />;
+      case '/organization/talent':
+        return <TalentDiscoveryPage />;
+      case '/organization/talent/compare':
+        return <TalentComparePage />;
+      case '/organization/talent/shortlist':
+        return <TalentShortlistPage />;
+      case '/organization/talent/roles':
+        return <TalentRolesPage />;
+      case '/organization/skill-gaps':
+        return <WorkforcePlanningSkillsPage />;
+      case '/organization/future-skills':
+        return <OrganizationGrowthCapabilitiesPage />;
+      case '/organization/planning':
+        return <WorkforcePlanningPage />;
+      case '/organization/planning/skills':
+        return <WorkforcePlanningSkillsPage />;
+      case '/organization/planning/scenarios':
+        return <WorkforcePlanningScenariosPage />;
+      case '/organization/planning/roadmap':
+        return <WorkforcePlanningRoadmapPage />;
+      case '/organization/compensation':
+        return <OrganizationCompensationPage />;
+      case '/organization/compensation/roles':
+        return <OrganizationCompensationRolesPage />;
+      case '/organization/compensation/skills':
+        return <OrganizationCompensationSkillsPage />;
+      case '/organization/growth':
+        return <OrganizationGrowthPage />;
+      case '/organization/growth/capabilities':
+        return <OrganizationGrowthCapabilitiesPage />;
+      case '/organization/growth/development':
+        return <OrganizationDevelopmentPage />;
+      case '/organization/learning':
+        return <OrganizationLearningPage />;
+      case '/organization/learning/programs':
+        return <OrganizationLearningProgramsPage />;
+      case '/organization/learning/capabilities':
+        return <OrganizationLearningCapabilitiesPage />;
+      case '/organization/settings':
+        return <OrganizationSettingsPage />;
+      case '/organization/settings/company':
+        return <OrganizationCompanySettingsPage />;
+      case '/organization/settings/members':
+        return <OrganizationMembersSettingsPage />;
+      case '/organization/settings/notifications':
+        return <OrganizationNotificationSettingsPage />;
+      case '/organization/settings/workforce':
+        return <OrganizationWorkforceSettingsPage />;
+      case '/organization/settings/privacy':
+        return <OrganizationPrivacySettingsPage />;
+      case '/organization/settings/appearance':
+        return <OrganizationAppearanceSettingsPage />;
+      case '/organization/settings/activity':
+        return <OrganizationActivityPage />;
+      case '/organization/settings/support':
+        return <OrganizationSupportPage />;
+      default:
+        return null;
+    }
+  };
+
+  const orgContent = renderOrganizationRoute();
+  if (orgContent) {
+    return (
+      <ProtectedRoute allowedAccountType="ORGANIZATION">
+        {orgContent}
+      </ProtectedRoute>
+    );
   }
 
   // Phase 5, 6, 7, 8, 13, 14, 15 & 16 Individual Dashboard & Intelligence Routes
-  switch (currentPath) {
-    case '/dashboard':
-      return <DashboardHomePage />;
-    case '/dashboard/skill-intelligence':
-      return <SkillIntelligencePage />;
-    case '/dashboard/career-intelligence':
-      return <CareerIntelligencePage />;
-    case '/dashboard/skill-gaps':
-      return <SkillGapPage />;
-    case '/dashboard/career-roadmap':
-      return <CareerRoadmapPage />;
-    case '/dashboard/growth':
-      return <ProfessionalGrowthPage />;
-    case '/dashboard/growth/skills':
-      return <GrowthSkillsPage />;
-    case '/dashboard/growth/learning':
-      return <GrowthLearningPage />;
-    case '/dashboard/growth/projects':
-      return <GrowthProjectsPage />;
-    case '/dashboard/growth/milestones':
-      return <GrowthMilestonesPage />;
-    case '/dashboard/growth/insights':
-      return <GrowthInsightsPage />;
-    case '/dashboard/learning':
-      return <LearningIntelligencePage />;
-    case '/dashboard/learning/recommendations':
-      return <LearningRecommendationsPage />;
-    case '/dashboard/learning/catalog':
-      return <LearningCatalogPage />;
-    case '/dashboard/learning/saved':
-      return <SavedLearningPage />;
-    case '/dashboard/learning/projects':
-      return <LearningProjectsPage />;
-    case '/dashboard/jobs':
-      return <OpportunitiesPage />;
-    case '/dashboard/compensation':
-      return <CompensationIntelligencePage />;
-    case '/dashboard/compensation/roles':
-      return <CompensationRolesPage />;
-    case '/dashboard/compensation/skills':
-      return <CompensationSkillsPage />;
-    case '/dashboard/compensation/locations':
-      return <CompensationLocationsPage />;
-    case '/dashboard/compensation/compare':
-      return <CompensationComparePage />;
-    case '/dashboard/saved':
-      return <SavedOpportunitiesPage />;
-    case '/dashboard/applications':
-      return <ApplicationsPage />;
-    case '/dashboard/settings':
-      return <SettingsPage />;
-    case '/dashboard/settings/account':
-      return <AccountSettingsPage />;
-    case '/dashboard/settings/profile':
-      return <ProfileSettingsPage />;
-    case '/dashboard/settings/career':
-      return <CareerSettingsPage />;
-    case '/dashboard/settings/notifications':
-      return <NotificationSettingsPage />;
-    case '/dashboard/settings/learning':
-      return <LearningSettingsPage />;
-    case '/dashboard/settings/opportunities':
-      return <OpportunitySettingsPage />;
-    case '/dashboard/settings/privacy':
-      return <PrivacySettingsPage />;
-    case '/dashboard/settings/appearance':
-      return <AppearanceSettingsPage />;
-    case '/dashboard/settings/activity':
-      return <AccountActivityPage />;
-    case '/dashboard/settings/support':
-      return <SupportPage />;
-    case '/dashboard/settings/feedback':
-      return <FeedbackPage />;
-    case '/dashboard/settings/delete-account':
-      return <DeleteAccountPage />;
-    case '/profile':
-      return <OnboardingReviewPage />;
-    default:
-      break;
+  const renderIndividualRoute = () => {
+    switch (currentPath) {
+      case '/dashboard':
+        return <DashboardHomePage />;
+      case '/dashboard/skill-intelligence':
+        return <SkillIntelligencePage />;
+      case '/dashboard/career-intelligence':
+        return <CareerIntelligencePage />;
+      case '/dashboard/skill-gaps':
+        return <SkillGapPage />;
+      case '/dashboard/career-roadmap':
+        return <CareerRoadmapPage />;
+      case '/dashboard/growth':
+        return <ProfessionalGrowthPage />;
+      case '/dashboard/growth/skills':
+        return <GrowthSkillsPage />;
+      case '/dashboard/growth/learning':
+        return <GrowthLearningPage />;
+      case '/dashboard/growth/projects':
+        return <GrowthProjectsPage />;
+      case '/dashboard/growth/milestones':
+        return <GrowthMilestonesPage />;
+      case '/dashboard/growth/insights':
+        return <GrowthInsightsPage />;
+      case '/dashboard/learning':
+        return <LearningIntelligencePage />;
+      case '/dashboard/learning/recommendations':
+        return <LearningRecommendationsPage />;
+      case '/dashboard/learning/catalog':
+        return <LearningCatalogPage />;
+      case '/dashboard/learning/saved':
+        return <SavedLearningPage />;
+      case '/dashboard/learning/projects':
+        return <LearningProjectsPage />;
+      case '/dashboard/jobs':
+        return <OpportunitiesPage />;
+      case '/dashboard/compensation':
+        return <CompensationIntelligencePage />;
+      case '/dashboard/compensation/roles':
+        return <CompensationRolesPage />;
+      case '/dashboard/compensation/skills':
+        return <CompensationSkillsPage />;
+      case '/dashboard/compensation/locations':
+        return <CompensationLocationsPage />;
+      case '/dashboard/compensation/compare':
+        return <CompensationComparePage />;
+      case '/dashboard/saved':
+        return <SavedOpportunitiesPage />;
+      case '/dashboard/applications':
+        return <ApplicationsPage />;
+      case '/dashboard/settings':
+        return <SettingsPage />;
+      case '/dashboard/settings/account':
+        return <AccountSettingsPage />;
+      case '/dashboard/settings/profile':
+        return <ProfileSettingsPage />;
+      case '/dashboard/settings/career':
+        return <CareerSettingsPage />;
+      case '/dashboard/settings/notifications':
+        return <NotificationSettingsPage />;
+      case '/dashboard/settings/learning':
+        return <LearningSettingsPage />;
+      case '/dashboard/settings/opportunities':
+        return <OpportunitySettingsPage />;
+      case '/dashboard/settings/privacy':
+        return <PrivacySettingsPage />;
+      case '/dashboard/settings/appearance':
+        return <AppearanceSettingsPage />;
+      case '/dashboard/settings/activity':
+        return <AccountActivityPage />;
+      case '/dashboard/settings/support':
+        return <SupportPage />;
+      case '/dashboard/settings/feedback':
+        return <FeedbackPage />;
+      case '/dashboard/settings/delete-account':
+        return <DeleteAccountPage />;
+      case '/profile':
+        return <OnboardingReviewPage />;
+      default:
+        return null;
+    }
+  };
+
+  const individualContent = renderIndividualRoute();
+  if (individualContent) {
+    return (
+      <ProtectedRoute allowedAccountType="INDIVIDUAL">
+        {individualContent}
+      </ProtectedRoute>
+    );
   }
 
   // Phase 4 Individual Onboarding Routes
-  switch (currentPath) {
-    case '/onboarding':
-      return <OnboardingStartPage />;
-    case '/onboarding/profile':
-      return <OnboardingProfilePage />;
-    case '/onboarding/skills':
-      return <OnboardingSkillsPage />;
-    case '/onboarding/experience':
-      return <OnboardingExperiencePage />;
-    case '/onboarding/interests':
-      return <OnboardingInterestsPage />;
-    case '/onboarding/goals':
-      return <OnboardingGoalsPage />;
-    case '/onboarding/resume':
-      return <OnboardingResumePage />;
-    case '/onboarding/preferences':
-      return <OnboardingPreferencesPage />;
-    case '/onboarding/review':
-      return <OnboardingReviewPage />;
-    case '/onboarding/complete':
-      return <OnboardingCompletePage />;
-    default:
-      break;
+  const renderOnboardingRoute = () => {
+    switch (currentPath) {
+      case '/onboarding':
+        return <OnboardingStartPage />;
+      case '/onboarding/profile':
+        return <OnboardingProfilePage />;
+      case '/onboarding/skills':
+        return <OnboardingSkillsPage />;
+      case '/onboarding/experience':
+        return <OnboardingExperiencePage />;
+      case '/onboarding/interests':
+        return <OnboardingInterestsPage />;
+      case '/onboarding/goals':
+        return <OnboardingGoalsPage />;
+      case '/onboarding/resume':
+        return <OnboardingResumePage />;
+      case '/onboarding/preferences':
+        return <OnboardingPreferencesPage />;
+      case '/onboarding/review':
+        return <OnboardingReviewPage />;
+      case '/onboarding/complete':
+        return <OnboardingCompletePage />;
+      default:
+        return null;
+    }
+  };
+
+  const onboardingContent = renderOnboardingRoute();
+  if (onboardingContent) {
+    return (
+      <ProtectedRoute allowedAccountType="INDIVIDUAL">
+        {onboardingContent}
+      </ProtectedRoute>
+    );
   }
 
   // Phase 3 Authentication Routes
@@ -505,11 +588,13 @@ export function App() {
   return (
     <Router>
       <ToastProvider>
-        <OnboardingProvider>
-          <OrganizationOnboardingProvider>
-            <AppRoutes />
-          </OrganizationOnboardingProvider>
-        </OnboardingProvider>
+        <AuthProvider>
+          <OnboardingProvider>
+            <OrganizationOnboardingProvider>
+              <AppRoutes />
+            </OrganizationOnboardingProvider>
+          </OnboardingProvider>
+        </AuthProvider>
       </ToastProvider>
     </Router>
   );

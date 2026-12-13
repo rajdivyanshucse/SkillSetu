@@ -10,12 +10,15 @@ import { revokeAllUserSessions } from './token.service.js';
  * Service managing password reset requests, secure token creation, and password updates.
  */
 
+import otpService, { OTP_PURPOSES } from './otp.service.js';
+
 /**
  * Initiates a password reset request.
  * Returns a generic success response to prevent account enumeration.
+ * Sends a 6-digit verification OTP to the user's email.
  * @param {string} email - Plaintext email address
  * @param {Object} [metadata]
- * @returns {Promise<{ message: string, rawToken?: string }>}
+ * @returns {Promise<{ message: string, rawToken?: string, devOtp?: string }>}
  */
 export const requestPasswordReset = async (email, { ipAddress = null, userAgent = null } = {}) => {
   const normalizedEmail = email.toLowerCase().trim();
@@ -27,24 +30,30 @@ export const requestPasswordReset = async (email, { ipAddress = null, userAgent 
 
   // Always return identical success message to prevent user/email enumeration
   const genericResponse = {
-    message: 'If an account exists with this email, password reset instructions have been generated.',
+    message: 'If an account exists for this email, password reset instructions and a verification code have been sent.',
   };
 
   if (!user || user.status === 'SUSPENDED') {
     return genericResponse;
   }
 
+  // 1. Generate and send 6-digit Password Reset OTP
+  const otpResult = await otpService.createAndSendOtp({
+    email: user.email,
+    userId: user.id,
+    purpose: OTP_PURPOSES.PASSWORD_RESET,
+  });
+
+  // 2. Also generate traditional reset token for link-based flows
   const rawToken = generateRandomToken(32);
   const tokenHash = hashToken(rawToken);
   const expiresAt = new Date(Date.now() + env.passwordResetExpiresMinutes * 60 * 1000);
 
-  // Invalidate any previously active unused tokens for this user
   await prisma.passwordResetToken.updateMany({
     where: { userId: user.id, usedAt: null },
     data: { usedAt: new Date() },
   });
 
-  // Save new hashed reset token
   await prisma.passwordResetToken.create({
     data: {
       userId: user.id,
@@ -61,10 +70,72 @@ export const requestPasswordReset = async (email, { ipAddress = null, userAgent 
     metadata: { email: user.email },
   });
 
-  // In development, we include the development token helper in the return object
   return {
     ...genericResponse,
     ...(env.isDevelopment && { devResetToken: rawToken }),
+    ...(otpResult?.devOtp && { devOtp: otpResult.devOtp }),
+  };
+};
+
+/**
+ * Verifies password reset 6-digit OTP and issues a short-lived reset grant token.
+ * @param {Object} params
+ * @param {string} params.email
+ * @param {string} params.otp
+ * @param {string} [params.ipAddress]
+ * @param {string} [params.userAgent]
+ * @returns {Promise<{ message: string, resetToken: string }>}
+ */
+export const verifyPasswordResetOtp = async ({ email, otp, ipAddress = null, userAgent = null }) => {
+  const normalizedEmail = email.toLowerCase().trim();
+
+  // 1. Verify OTP using OtpService (enforces max 5 attempts and 10 min expiration)
+  const verification = await otpService.verifyOtp({
+    email: normalizedEmail,
+    otp,
+    purpose: OTP_PURPOSES.PASSWORD_RESET,
+  });
+
+  // 2. Look up user
+  const user = await prisma.user.findUnique({
+    where: { email: verification.email },
+    select: { id: true, email: true, status: true },
+  });
+
+  if (!user || user.status === 'SUSPENDED') {
+    throw ApiError.badRequest('Invalid or expired password reset request', 'INVALID_RESET_REQUEST');
+  }
+
+  // 3. Issue short-lived reset grant (15 minutes)
+  const rawToken = generateRandomToken(32);
+  const tokenHash = hashToken(rawToken);
+  const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
+
+  // Invalidate any previously active unused tokens for this user
+  await prisma.passwordResetToken.updateMany({
+    where: { userId: user.id, usedAt: null },
+    data: { usedAt: new Date() },
+  });
+
+  await prisma.passwordResetToken.create({
+    data: {
+      userId: user.id,
+      tokenHash,
+      expiresAt,
+    },
+  });
+
+  await logAuthEvent({
+    userId: user.id,
+    action: 'PASSWORD_RESET_OTP_VERIFIED',
+    ipAddress,
+    userAgent,
+    metadata: { email: user.email },
+  });
+
+  return {
+    message: 'Verification code confirmed. You may now set a new password.',
+    resetToken: rawToken,
   };
 };
 
@@ -157,5 +228,6 @@ export const resetPasswordWithToken = async ({ rawToken, newPassword, ipAddress 
 
 export default {
   requestPasswordReset,
+  verifyPasswordResetOtp,
   resetPasswordWithToken,
 };

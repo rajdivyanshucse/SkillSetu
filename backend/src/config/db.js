@@ -54,6 +54,7 @@ class MemoryStore {
     this.authSessions = new Map();
     this.emailVerificationTokens = new Map();
     this.passwordResetTokens = new Map();
+    this.authOtps = new Map();
     this.authAuditLogs = [];
     this.skillEmbeddings = new Map();
     this.skillDemandObservations = new Map();
@@ -361,6 +362,35 @@ class MemoryStore {
       updatedAt: new Date(),
     });
 
+    // Seed Organization Admin User
+    const orgUserId = 'user-apex-admin';
+    const orgProfileId = 'org-profile-apex-admin';
+    this.users.set(orgUserId, {
+      id: orgUserId,
+      email: 'admin@apextech.example.com',
+      passwordHash: '$2b$10$pUWp0eTqCLyGiGNbPvlsdOfsiCLTG6mTjZ0eP5M4P7jjvuD7eGFrK', // Password123!
+      accountType: 'ORGANIZATION',
+      status: 'ACTIVE',
+      emailVerified: true,
+      emailVerifiedAt: new Date(),
+      lastLoginAt: new Date(),
+      failedLoginAttempts: 0,
+      lockedUntil: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+
+    this.organizationMembers.set(orgUserId, {
+      id: orgProfileId,
+      userId: orgUserId,
+      organizationId: orgId,
+      role: 'OWNER',
+      title: 'Platform Administrator',
+      status: 'ACTIVE',
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+
     // Seed Departments
     const deptEngineering = { id: 'dept-eng-001', organizationId: orgId, name: 'Engineering', headcount: 85, description: 'Core product engineering, frontend, backend and platforms', createdAt: new Date(), updatedAt: new Date() };
     const deptCloud = { id: 'dept-cloud-002', organizationId: orgId, name: 'Cloud Infrastructure & DevOps', headcount: 24, description: 'Cloud infrastructure, reliability, and continuous deployment', createdAt: new Date(), updatedAt: new Date() };
@@ -598,7 +628,7 @@ class MemoryStore {
       this.users.set(uId, {
         id: uId,
         email,
-        passwordHash: '$2b$10$fakeseedhashforpasswords',
+        passwordHash: '$2b$10$pUWp0eTqCLyGiGNbPvlsdOfsiCLTG6mTjZ0eP5M4P7jjvuD7eGFrK', // Password123!
         accountType: 'INDIVIDUAL',
         status: 'ACTIVE',
         emailVerified: true,
@@ -762,6 +792,8 @@ class MemoryStore {
         lastLoginAt: data.lastLoginAt || null,
         failedLoginAttempts: data.failedLoginAttempts || 0,
         lockedUntil: data.lockedUntil || null,
+        googleId: data.googleId || null,
+        avatar: data.avatar || null,
         createdAt: new Date(),
         updatedAt: new Date(),
       };
@@ -775,6 +807,13 @@ class MemoryStore {
       } else if (where.email) {
         for (const u of this.users.values()) {
           if (u.email.toLowerCase() === where.email.toLowerCase()) {
+            found = u;
+            break;
+          }
+        }
+      } else if (where.googleId) {
+        for (const u of this.users.values()) {
+          if (u.googleId === where.googleId) {
             found = u;
             break;
           }
@@ -2824,6 +2863,100 @@ class MemoryStore {
     },
   };
 
+  // Model: AuthOtp
+  authOtp = {
+    create: async ({ data }) => {
+      const id = data.id || this.uuid();
+      const record = {
+        id,
+        userId: data.userId || null,
+        email: data.email.toLowerCase(),
+        purpose: data.purpose,
+        codeHash: data.codeHash,
+        expiresAt: data.expiresAt,
+        attemptCount: data.attemptCount || 0,
+        maxAttempts: data.maxAttempts || 5,
+        lastSentAt: data.lastSentAt || new Date(),
+        consumedAt: data.consumedAt || null,
+        createdAt: new Date(),
+      };
+      this.authOtps.set(id, record);
+      return { ...record };
+    },
+    findUnique: async ({ where }) => {
+      if (where.id && this.authOtps.has(where.id)) {
+        return { ...this.authOtps.get(where.id) };
+      }
+      return null;
+    },
+    findFirst: async ({ where, orderBy } = {}) => {
+      let list = Array.from(this.authOtps.values());
+      if (where?.email) {
+        list = list.filter((o) => o.email === where.email.toLowerCase());
+      }
+      if (where?.purpose) {
+        list = list.filter((o) => o.purpose === where.purpose);
+      }
+      if (where?.consumedAt === null) {
+        list = list.filter((o) => o.consumedAt === null);
+      }
+      if (where?.expiresAt?.gt) {
+        list = list.filter((o) => new Date(o.expiresAt) > new Date(where.expiresAt.gt));
+      }
+      if (orderBy?.createdAt === 'desc') {
+        list.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+      }
+      return list[0] ? { ...list[0] } : null;
+    },
+    findMany: async ({ where, orderBy } = {}) => {
+      let list = Array.from(this.authOtps.values());
+      if (where?.email) {
+        list = list.filter((o) => o.email === where.email.toLowerCase());
+      }
+      if (where?.purpose) {
+        list = list.filter((o) => o.purpose === where.purpose);
+      }
+      if (where?.consumedAt === null) {
+        list = list.filter((o) => o.consumedAt === null);
+      }
+      if (orderBy?.createdAt === 'desc') {
+        list.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+      }
+      return list.map((o) => ({ ...o }));
+    },
+    update: async ({ where, data }) => {
+      const existing = await this.authOtp.findUnique({ where });
+      if (!existing) throw new Error('AuthOtp not found for update');
+      const updated = {
+        ...existing,
+        ...data,
+      };
+      this.authOtps.set(existing.id, updated);
+      return { ...updated };
+    },
+    updateMany: async ({ where, data }) => {
+      let count = 0;
+      for (const [id, o] of this.authOtps.entries()) {
+        if (where?.email && o.email !== where.email.toLowerCase()) continue;
+        if (where?.purpose && o.purpose !== where.purpose) continue;
+        if (where?.consumedAt === null && o.consumedAt !== null) continue;
+        this.authOtps.set(id, { ...o, ...data });
+        count++;
+      }
+      return { count };
+    },
+    deleteMany: async ({ where } = {}) => {
+      let count = 0;
+      for (const [id, o] of this.authOtps.entries()) {
+        if (where?.email && o.email !== where.email.toLowerCase()) continue;
+        if (where?.purpose && o.purpose !== where.purpose) continue;
+        this.authOtps.delete(id);
+        count++;
+      }
+      return { count };
+    },
+  };
+
   // Model: AuthAuditLog
   authAuditLog = {
     create: async ({ data }) => {
@@ -4659,6 +4792,7 @@ function createSmartDbClient(realClient, fallbackStore) {
     'authSession',
     'emailVerificationToken',
     'passwordResetToken',
+    'authOtp',
     'authAuditLog',
     'skillDemandObservation',
     'roleDemandObservation',

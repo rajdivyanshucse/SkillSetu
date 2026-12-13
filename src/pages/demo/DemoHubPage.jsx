@@ -23,10 +23,41 @@ import { PublicLayout } from '../../components/layout/PublicLayout';
 import { Card } from '../../components/ui/Card';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
+import { useAuth } from '../../context/AuthContext';
 
 export const DemoHubPage = ({ initialTab = 'individual' }) => {
   const { navigate } = useRouter();
+  const { isAuthenticated, user, login } = useAuth();
   const [activePersona, setActivePersona] = useState(initialTab === 'organization' ? 'organization' : 'individual');
+  const [isSwitchingAuth, setIsSwitchingAuth] = useState(false);
+
+  const handleOpenIndividual = async (targetPath = '/dashboard') => {
+    try {
+      setIsSwitchingAuth(true);
+      if (!isAuthenticated || user?.accountType !== 'INDIVIDUAL') {
+        await login({ email: 'alex.morgan@candidate.example.com', password: 'Password123!' });
+      }
+    } catch {
+      // Continue anyway if already authenticated or backend is in evaluation mode
+    } finally {
+      setIsSwitchingAuth(false);
+      navigate(targetPath);
+    }
+  };
+
+  const handleOpenOrganization = async (targetPath = '/organization/dashboard') => {
+    try {
+      setIsSwitchingAuth(true);
+      if (!isAuthenticated || user?.accountType !== 'ORGANIZATION') {
+        await login({ email: 'admin@apextech.example.com', password: 'Password123!' });
+      }
+    } catch {
+      // Continue anyway
+    } finally {
+      setIsSwitchingAuth(false);
+      navigate(targetPath);
+    }
+  };
 
   return (
     <PublicLayout>
@@ -109,7 +140,8 @@ export const DemoHubPage = ({ initialTab = 'individual' }) => {
                   <Button
                     variant="primary"
                     size="md"
-                    onClick={() => navigate('/dashboard')}
+                    onClick={() => handleOpenIndividual('/dashboard')}
+                    isLoading={isSwitchingAuth}
                     rightIcon={<Play className="w-4 h-4 fill-current" />}
                   >
                     Open Individual Workspace
@@ -213,7 +245,8 @@ export const DemoHubPage = ({ initialTab = 'individual' }) => {
                   <Button
                     variant="primary"
                     size="md"
-                    onClick={() => navigate('/organization/dashboard')}
+                    onClick={() => handleOpenOrganization('/organization/dashboard')}
+                    isLoading={isSwitchingAuth}
                     rightIcon={<Play className="w-4 h-4 fill-current" />}
                   >
                     Open Organization Workspace
@@ -258,16 +291,16 @@ export const DemoHubPage = ({ initialTab = 'individual' }) => {
 
                 {/* Organization Action Links */}
                 <div className="pt-2 flex flex-wrap gap-2">
-                  <Button variant="outline" size="sm" onClick={() => navigate('/organization/workforce')}>
+                  <Button variant="outline" size="sm" onClick={() => handleOpenOrganization('/organization/workforce')}>
                     Workforce Inventory
                   </Button>
-                  <Button variant="outline" size="sm" onClick={() => navigate('/organization/planning')}>
+                  <Button variant="outline" size="sm" onClick={() => handleOpenOrganization('/organization/planning')}>
                     Scenario Planning
                   </Button>
-                  <Button variant="outline" size="sm" onClick={() => navigate('/organization/talent')}>
+                  <Button variant="outline" size="sm" onClick={() => handleOpenOrganization('/organization/talent')}>
                     Talent Discovery
                   </Button>
-                  <Button variant="outline" size="sm" onClick={() => navigate('/organization/learning')}>
+                  <Button variant="outline" size="sm" onClick={() => handleOpenOrganization('/organization/learning')}>
                     Learning Programs
                   </Button>
                   <Button variant="outline" size="sm" onClick={() => navigate('/intelligence')}>

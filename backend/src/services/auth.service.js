@@ -5,6 +5,7 @@ import { ApiError } from '../utils/apiError.js';
 import { createAuthSession } from './token.service.js';
 import { createVerificationToken } from './emailVerification.service.js';
 import { logAuthEvent } from './audit.service.js';
+import otpService, { OTP_PURPOSES } from './otp.service.js';
 
 /**
  * Sanitizes a user object to guarantee no sensitive credentials or internal hash data are exposed.
@@ -184,8 +185,13 @@ export const register = async ({
     });
   }
 
-  // 4. Generate email verification foundation token
+  // 4. Generate email verification foundation token & send 6-digit OTP
   const verificationInfo = await createVerificationToken(createdUser.id);
+  const otpResult = await otpService.createAndSendOtp({
+    email: normalizedEmail,
+    userId: createdUser.id,
+    purpose: OTP_PURPOSES.EMAIL_VERIFICATION,
+  });
 
   // 5. Create initial authenticated session & tokens
   const sessionData = await createAuthSession({
@@ -211,7 +217,9 @@ export const register = async ({
       expiresAt: sessionData.expiresAt,
     },
     sessionId: sessionData.sessionId,
+    requiresVerification: true,
     ...(env.isDevelopment && { devVerificationToken: verificationInfo.rawToken }),
+    ...(otpResult?.devOtp && { devOtp: otpResult.devOtp }),
   };
 };
 
@@ -425,9 +433,78 @@ export const changePassword = async ({ userId, currentPassword, newPassword, ipA
   };
 };
 
+/**
+ * Verifies email using 6-digit OTP and establishes an active session
+ * @param {Object} params
+ * @param {string} params.email
+ * @param {string} params.otp
+ * @param {string} [params.ipAddress]
+ * @param {string} [params.userAgent]
+ */
+export const verifyEmailWithOtp = async ({ email, otp, ipAddress = null, userAgent = null }) => {
+  const verification = await otpService.verifyOtp({
+    email,
+    otp,
+    purpose: OTP_PURPOSES.EMAIL_VERIFICATION,
+  });
+
+  const user = await prisma.user.update({
+    where: { email: verification.email },
+    data: {
+      emailVerified: true,
+      emailVerifiedAt: new Date(),
+      status: 'ACTIVE',
+    },
+    include: {
+      profile: true,
+      organizationMemberships: {
+        include: {
+          organization: true,
+        },
+      },
+    },
+  });
+
+  const sessionData = await createAuthSession({
+    user,
+    ipAddress,
+    userAgent,
+  });
+
+  await logAuthEvent({
+    userId: user.id,
+    action: 'EMAIL_VERIFIED_OTP',
+    ipAddress,
+    userAgent,
+    metadata: { email: user.email },
+  });
+
+  return {
+    user: sanitizeUser(user),
+    tokens: {
+      accessToken: sessionData.accessToken,
+      refreshToken: sessionData.refreshToken,
+      expiresAt: sessionData.expiresAt,
+    },
+    sessionId: sessionData.sessionId,
+  };
+};
+
+/**
+ * Resends OTP for email verification or password reset
+ * @param {Object} params
+ * @param {string} params.email
+ * @param {string} params.purpose
+ */
+export const resendOtp = async ({ email, purpose }) => {
+  return otpService.resendOtp({ email, purpose });
+};
+
 export default {
   register,
   login,
   getCurrentUser,
   changePassword,
+  verifyEmailWithOtp,
+  resendOtp,
 };

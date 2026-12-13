@@ -13,6 +13,10 @@ import {
   resetPasswordSchema,
   changePasswordSchema,
   sessionIdParamSchema,
+  googleAuthSchema,
+  verifyEmailOtpSchema,
+  resendOtpSchema,
+  verifyPasswordResetOtpSchema,
 } from '../validators/auth.validator.js';
 
 const router = Router();
@@ -35,6 +39,13 @@ router.post(
 );
 
 router.post(
+  '/google',
+  authRateLimiter,
+  validate(googleAuthSchema),
+  authController.googleAuth
+);
+
+router.post(
   '/refresh',
   validate(refreshSchema),
   authController.refresh
@@ -46,7 +57,31 @@ router.post(
 );
 
 /**
- * Email Verification Flow
+ * Email OTP Verification & Resend Endpoints
+ */
+router.post(
+  '/otp/verify-email',
+  authRateLimiter,
+  validate(verifyEmailOtpSchema),
+  authController.verifyEmailOtp
+);
+
+router.post(
+  '/otp/resend',
+  authRateLimiter,
+  validate(resendOtpSchema),
+  authController.resendOtp
+);
+
+router.post(
+  '/otp/verify-password-reset',
+  authRateLimiter,
+  validate(verifyPasswordResetOtpSchema),
+  authController.verifyPasswordResetOtp
+);
+
+/**
+ * Email Verification Link Flow (Legacy/Link fallback)
  */
 router.post(
   '/verify-email/request',

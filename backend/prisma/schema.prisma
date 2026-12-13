@@ -95,6 +95,8 @@ model User {
   lastLoginAt         DateTime?
   failedLoginAttempts Int         @default(0)
   lockedUntil         DateTime?
+  googleId            String?     @unique
+  avatar              String?
   createdAt           DateTime    @default(now())
   updatedAt           DateTime    @updatedAt
 
@@ -107,6 +109,7 @@ model User {
   authSessions            AuthSession[]
   emailVerificationTokens EmailVerificationToken[]
   passwordResetTokens     PasswordResetToken[]
+  authOtps                AuthOtp[]
   auditLogs               AuthAuditLog[]
   recommendations         Recommendation[]
   developmentRoadmaps     DevelopmentRoadmap[]
@@ -850,6 +853,27 @@ model AuthAuditLog {
   @@index([createdAt])
   @@map("auth_audit_logs")
 }
+
+model AuthOtp {
+  id           String    @id @default(uuid()) @db.Uuid
+  userId       String?   @db.Uuid
+  email        String
+  purpose      String    // "EMAIL_VERIFICATION", "PASSWORD_RESET"
+  codeHash     String    @db.Text
+  expiresAt    DateTime
+  attemptCount Int       @default(0)
+  maxAttempts  Int       @default(5)
+  lastSentAt   DateTime  @default(now())
+  consumedAt   DateTime?
+  createdAt    DateTime  @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([email, purpose])
+  @@index([expiresAt])
+  @@map("auth_otps")
+}
+
 
 // ==========================================
 // 17. DEMAND INTELLIGENCE & FORECASTING (PHASE 25)

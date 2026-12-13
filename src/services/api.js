@@ -3,7 +3,7 @@
  * Provides standardized HTTP client communication with the SkillSetu Core Backend API.
  */
 
-const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api/v1';
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_URL || 'http://localhost:5000/api/v1';
 
 class ApiClient {
   constructor(baseUrl) {
@@ -50,6 +50,15 @@ class ApiClient {
 
       return data;
     } catch (err) {
+      // Surface actionable message when backend API server is unreachable
+      if (err instanceof TypeError && (err.message === 'Failed to fetch' || err.message?.includes('NetworkError'))) {
+        console.warn(`[ApiClient] Network error calling ${endpoint}:`, err.message);
+        const networkError = new Error(
+          `Cannot reach SkillSetu API server (${this.baseUrl}). Make sure the backend server is running on port 5000.`
+        );
+        networkError.code = 'BACKEND_UNREACHABLE';
+        throw networkError;
+      }
       // Graceful error logging
       console.warn(`[ApiClient] Request to ${endpoint} failed:`, err.message);
       throw err;
@@ -60,8 +69,15 @@ class ApiClient {
   auth = {
     login: (credentials) => this.request('/auth/login', { method: 'POST', body: JSON.stringify(credentials) }),
     register: (userData) => this.request('/auth/register', { method: 'POST', body: JSON.stringify(userData) }),
+    googleLogin: (data) => this.request('/auth/google', { method: 'POST', body: JSON.stringify(data) }),
+    verifyEmailOtp: (data) => this.request('/auth/otp/verify-email', { method: 'POST', body: JSON.stringify(data) }),
+    resendOtp: (data) => this.request('/auth/otp/resend', { method: 'POST', body: JSON.stringify(data) }),
+    forgotPassword: (data) => this.request('/auth/forgot-password', { method: 'POST', body: JSON.stringify(data) }),
+    verifyPasswordResetOtp: (data) => this.request('/auth/otp/verify-password-reset', { method: 'POST', body: JSON.stringify(data) }),
+    resetPassword: (data) => this.request('/auth/reset-password', { method: 'POST', body: JSON.stringify(data) }),
+    refresh: (data) => this.request('/auth/refresh', { method: 'POST', body: JSON.stringify(data) }),
     getMe: () => this.request('/auth/me'),
-    logout: () => this.request('/auth/logout', { method: 'POST' }),
+    logout: (data) => this.request('/auth/logout', { method: 'POST', body: JSON.stringify(data || {}) }),
   };
 
   // Profile APIs

@@ -2,6 +2,7 @@ import authService from '../services/auth.service.js';
 import tokenService from '../services/token.service.js';
 import emailVerificationService from '../services/emailVerification.service.js';
 import passwordResetService from '../services/passwordReset.service.js';
+import googleAuthService from '../services/googleAuth.service.js';
 import { sendSuccess } from '../utils/apiResponse.js';
 import { ApiError } from '../utils/apiError.js';
 import env from '../config/env.js';
@@ -64,6 +65,7 @@ export const register = async (req, res, next) => {
         tokens: result.tokens,
         sessionId: result.sessionId,
         ...(result.devVerificationToken && { devVerificationToken: result.devVerificationToken }),
+        ...(result.devOtp && { devOtp: result.devOtp }),
       },
     });
   } catch (error) {
@@ -309,7 +311,12 @@ export const forgotPassword = async (req, res, next) => {
     return sendSuccess(res, {
       statusCode: 200,
       message: result.message,
-      ...(result.devResetToken && { data: { devResetToken: result.devResetToken } }),
+      ...((result.devResetToken || result.devOtp) && {
+        data: {
+          ...(result.devResetToken && { devResetToken: result.devResetToken }),
+          ...(result.devOtp && { devOtp: result.devOtp }),
+        },
+      }),
     });
   } catch (error) {
     return next(error);
@@ -338,6 +345,117 @@ export const resetPassword = async (req, res, next) => {
   }
 };
 
+/**
+ * POST /api/v1/auth/google
+ * Authenticates user with Google credential / ID token
+ */
+export const googleAuth = async (req, res, next) => {
+  try {
+    const { ipAddress, userAgent } = getClientMeta(req);
+    const result = await googleAuthService.authenticateWithGoogle({
+      credential: req.body.credential,
+      accountType: req.body.accountType,
+      ipAddress,
+      userAgent,
+    });
+
+    setRefreshTokenCookie(res, result.tokens.refreshToken, result.tokens.expiresAt);
+
+    return sendSuccess(res, {
+      statusCode: 200,
+      message: result.isNewUser ? 'Google account created successfully' : 'Signed in with Google successfully',
+      data: {
+        user: result.user,
+        tokens: result.tokens,
+        sessionId: result.sessionId,
+        isNewUser: result.isNewUser,
+      },
+    });
+  } catch (error) {
+    return next(error);
+  }
+};
+
+/**
+ * POST /api/v1/auth/otp/verify-email
+ * Verifies email via 6-digit OTP and establishes session
+ */
+export const verifyEmailOtp = async (req, res, next) => {
+  try {
+    const { ipAddress, userAgent } = getClientMeta(req);
+    const result = await authService.verifyEmailWithOtp({
+      email: req.body.email,
+      otp: req.body.otp,
+      ipAddress,
+      userAgent,
+    });
+
+    setRefreshTokenCookie(res, result.tokens.refreshToken, result.tokens.expiresAt);
+
+    return sendSuccess(res, {
+      statusCode: 200,
+      message: 'Email verified successfully',
+      data: {
+        user: result.user,
+        tokens: result.tokens,
+        sessionId: result.sessionId,
+      },
+    });
+  } catch (error) {
+    return next(error);
+  }
+};
+
+/**
+ * POST /api/v1/auth/otp/resend
+ * Resends 6-digit OTP with 60-second cooldown enforcement
+ */
+export const resendOtp = async (req, res, next) => {
+  try {
+    const result = await authService.resendOtp({
+      email: req.body.email,
+      purpose: req.body.purpose,
+    });
+
+    return sendSuccess(res, {
+      statusCode: 200,
+      message: result.message || 'Verification code resent successfully',
+      data: {
+        expiresAt: result.expiresAt,
+        ...(result.devOtp && { devOtp: result.devOtp }),
+      },
+    });
+  } catch (error) {
+    return next(error);
+  }
+};
+
+/**
+ * POST /api/v1/auth/otp/verify-password-reset
+ * Verifies 6-digit OTP for password reset and returns short-lived reset token
+ */
+export const verifyPasswordResetOtp = async (req, res, next) => {
+  try {
+    const { ipAddress, userAgent } = getClientMeta(req);
+    const result = await passwordResetService.verifyPasswordResetOtp({
+      email: req.body.email,
+      otp: req.body.otp,
+      ipAddress,
+      userAgent,
+    });
+
+    return sendSuccess(res, {
+      statusCode: 200,
+      message: result.message,
+      data: {
+        resetToken: result.resetToken,
+      },
+    });
+  } catch (error) {
+    return next(error);
+  }
+};
+
 export default {
   register,
   login,
@@ -351,4 +469,8 @@ export default {
   confirmEmailVerification,
   forgotPassword,
   resetPassword,
+  googleAuth,
+  verifyEmailOtp,
+  resendOtp,
+  verifyPasswordResetOtp,
 };

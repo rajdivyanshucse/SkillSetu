@@ -293,10 +293,9 @@ export const DashboardSidebar = ({
                           className={`
                             w-full flex items-center justify-between px-2.5 py-2 rounded-sm text-body-sm
                             font-medium transition-colors duration-150 cursor-pointer text-left
-                            ${
-                              isActive
-                                ? 'bg-brand-50 text-brand-800 font-semibold border border-brand-200/60 shadow-xs'
-                                : 'text-charcoal-700 hover:bg-canvas-subtle hover:text-charcoal-900 border border-transparent'
+                            ${isActive
+                              ? 'bg-brand-50 text-brand-800 font-semibold border border-brand-200/60 shadow-xs'
+                              : 'text-charcoal-700 hover:bg-canvas-subtle hover:text-charcoal-900 border border-transparent'
                             }
                             ${item.isDanger && !isActive ? 'hover:text-status-danger-text hover:bg-red-50/50' : ''}
                           `}
@@ -305,10 +304,9 @@ export const DashboardSidebar = ({
                             <span
                               className={`
                                 shrink-0
-                                ${
-                                  isActive
-                                    ? 'text-brand-600'
-                                    : item.isDanger
+                                ${isActive
+                                  ? 'text-brand-600'
+                                  : item.isDanger
                                     ? 'text-charcoal-400'
                                     : 'text-charcoal-500'
                                 }
@@ -423,9 +421,9 @@ export const DashboardSidebar = ({
                     const isActive = item.id === 'settings'
                       ? isSettingsActive
                       : item.route && (
-                          effectiveRoute === item.route ||
-                          (item.route !== '/dashboard' && effectiveRoute.startsWith(`${item.route}/`))
-                        );
+                        effectiveRoute === item.route ||
+                        (item.route !== '/dashboard' && effectiveRoute.startsWith(`${item.route}/`))
+                      );
 
                     const navItemContent = (
                       <button
@@ -447,10 +445,9 @@ export const DashboardSidebar = ({
                         className={`
                           w-full flex items-center justify-between px-2.5 py-2 rounded-sm text-body-sm
                           font-medium transition-colors duration-150 cursor-pointer text-left
-                          ${
-                            isActive
-                              ? 'bg-brand-50 text-brand-800 font-semibold border border-brand-200/60 shadow-xs'
-                              : 'text-charcoal-700 hover:bg-canvas-subtle hover:text-charcoal-900 border border-transparent'
+                          ${isActive
+                            ? 'bg-brand-50 text-brand-800 font-semibold border border-brand-200/60 shadow-xs'
+                            : 'text-charcoal-700 hover:bg-canvas-subtle hover:text-charcoal-900 border border-transparent'
                           }
                         `}
                       >
@@ -465,10 +462,9 @@ export const DashboardSidebar = ({
                           <span
                             className={`
                               text-[10px] px-1.5 py-0.2 rounded-xs font-semibold
-                              ${
-                                isActive
-                                  ? 'bg-brand-200/80 text-brand-900'
-                                  : item.isFuture
+                              ${isActive
+                                ? 'bg-brand-200/80 text-brand-900'
+                                : item.isFuture
                                   ? 'bg-canvas-muted text-charcoal-500 border border-surface-border'
                                   : 'bg-brand-100 text-brand-800'
                               }
