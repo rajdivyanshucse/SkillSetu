@@ -8,7 +8,7 @@ import { useToast } from '../../components/ui/Toast';
 import { useAuth } from '../../context/AuthContext';
 
 export const VerifyEmailPage = () => {
-  const { navigate } = useRouter();
+  const { navigate, currentSearch } = useRouter();
   const { addToast } = useToast();
   const { verifyEmailOtp, verifyLoginOtp, resendOtp } = useAuth();
 
@@ -30,7 +30,7 @@ export const VerifyEmailPage = () => {
   useEffect(() => {
     if (typeof window === 'undefined') return;
 
-    const params = new URLSearchParams(window.location.search);
+    const params = new URLSearchParams(currentSearch || window.location.search);
     const urlMode = params.get('mode');
     const urlProvider = (params.get('provider') || '').toUpperCase();
     let targetEmail = params.get('email') || '';
@@ -65,7 +65,7 @@ export const VerifyEmailPage = () => {
     }
 
     setEmail(targetEmail || 'user@skillsetu.com');
-  }, []);
+  }, [currentSearch]);
 
   // Countdown timer for resend (60s)
   useEffect(() => {

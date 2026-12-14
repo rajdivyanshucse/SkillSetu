@@ -1,9 +1,16 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
 
 const RouterContext = createContext({
   currentPath: '/',
+  currentSearch: '',
   navigate: () => {},
 });
+
+const extractPathname = (rawPath) => {
+  if (!rawPath || typeof rawPath !== 'string') return '/';
+  const clean = rawPath.split('?')[0].split('#')[0];
+  return clean || '/';
+};
 
 export const Router = ({ children }) => {
   const getPath = () => {
@@ -11,11 +18,18 @@ export const Router = ({ children }) => {
     return window.location.pathname || '/';
   };
 
-  const [currentPath, setCurrentPath] = useState(getPath());
+  const getSearch = () => {
+    if (typeof window === 'undefined') return '';
+    return window.location.search || '';
+  };
+
+  const [currentPath, setCurrentPath] = useState(getPath);
+  const [currentSearch, setCurrentSearch] = useState(getSearch);
 
   useEffect(() => {
     const handlePopState = () => {
       setCurrentPath(getPath());
+      setCurrentSearch(getSearch());
       window.scrollTo(0, 0);
     };
 
@@ -23,20 +37,26 @@ export const Router = ({ children }) => {
     return () => window.removeEventListener('popstate', handlePopState);
   }, []);
 
-  const navigate = (path) => {
-    if (path === currentPath) {
+  const navigate = useCallback((path) => {
+    if (typeof window === 'undefined') return;
+    const currentFull = `${window.location.pathname || '/'}${window.location.search || ''}`;
+    if (path === currentFull) {
       window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
-    if (typeof window !== 'undefined') {
-      window.history.pushState({}, '', path);
-      setCurrentPath(path);
-      window.scrollTo(0, 0);
-    }
-  };
+    window.history.pushState({}, '', path);
+    setCurrentPath(window.location.pathname || extractPathname(path));
+    setCurrentSearch(window.location.search || '');
+    window.scrollTo(0, 0);
+  }, []);
+
+  const value = useMemo(
+    () => ({ currentPath, currentSearch, navigate }),
+    [currentPath, currentSearch, navigate]
+  );
 
   return (
-    <RouterContext.Provider value={{ currentPath, navigate }}>
+    <RouterContext.Provider value={value}>
       {children}
     </RouterContext.Provider>
   );
@@ -53,11 +73,11 @@ export const useRouter = () => {
 export const Link = ({ href, to, children, className = '', activeClassName = '', onClick, ...props }) => {
   const { currentPath, navigate } = useRouter();
   const targetPath = to || href || '/';
-  const isActive = currentPath === targetPath;
+  const isActive = currentPath === extractPathname(targetPath);
 
   const handleClick = (e) => {
     e.preventDefault();
-    onClick && onClick(e);
+    if (onClick) onClick(e);
     navigate(targetPath);
   };
 
