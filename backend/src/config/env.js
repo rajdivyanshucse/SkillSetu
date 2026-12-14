@@ -14,7 +14,11 @@ const env = {
   isProduction: process.env.NODE_ENV === 'production',
   isDevelopment: process.env.NODE_ENV === 'development',
   isTest: process.env.NODE_ENV === 'test',
-  clientUrl: process.env.CLIENT_URL || 'http://localhost:5173',
+  clientUrl: (process.env.CLIENT_URL || 'http://localhost:5173').replace(/\/+$/, '').trim(),
+  corsOrigins: (process.env.CORS_ORIGINS || '')
+    .split(',')
+    .map((origin) => origin.replace(/\/+$/, '').trim())
+    .filter(Boolean),
   apiPrefix: process.env.API_PREFIX || '/api/v1',
   databaseUrl: process.env.DATABASE_URL || '',
   

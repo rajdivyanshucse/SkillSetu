@@ -27,19 +27,30 @@ app.use(
 );
 
 // 3. CORS Configuration
+const normalizeOrigin = (value) => (typeof value === 'string' ? value.replace(/\/+$/, '').trim() : '');
+
+const allowedOrigins = Array.from(
+  new Set(
+    [
+      ...String(env.clientUrl || '')
+        .split(',')
+        .map(normalizeOrigin),
+      ...(env.corsOrigins || []).map(normalizeOrigin),
+      'https://skill-setu-ten.vercel.app',
+      'http://localhost:5173',
+      'http://localhost:3000',
+      'http://127.0.0.1:5173',
+    ].filter(Boolean)
+  )
+);
+
 const corsOptions = {
   origin: (origin, callback) => {
     // Allow requests with no origin (e.g. mobile apps, curl, server-to-server)
     if (!origin) return callback(null, true);
 
-    const allowedOrigins = [
-      env.clientUrl,
-      'http://localhost:5173',
-      'http://localhost:3000',
-      'http://127.0.0.1:5173',
-    ];
-
-    if (env.isDevelopment || allowedOrigins.includes(origin)) {
+    const normalizedOrigin = normalizeOrigin(origin);
+    if (env.isDevelopment || allowedOrigins.includes(normalizedOrigin)) {
       return callback(null, true);
     }
 
@@ -50,6 +61,7 @@ const corsOptions = {
   allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'Accept', 'X-Request-Id', 'X-Correlation-Id'],
 };
 app.use(cors(corsOptions));
+app.options('*', cors(corsOptions));
 
 // 4. Request Logging & Metrics
 app.use(requestLogger);
