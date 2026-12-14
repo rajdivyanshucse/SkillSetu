@@ -37,6 +37,42 @@ export const verifyAccessToken = (token) => {
 };
 
 /**
+ * Generates a short-lived (10m) login OTP challenge token after password or Google credential check.
+ * Uses a distinct audience so it can never be accepted as an authenticated access token.
+ */
+export const generateLoginChallengeToken = ({ userId, email, provider = 'EMAIL', isNewUser = false }) => {
+  return jwt.sign(
+    {
+      sub: userId,
+      email,
+      provider,
+      isNewUser,
+      type: 'LOGIN_OTP_CHALLENGE',
+    },
+    env.jwt.accessSecret,
+    {
+      expiresIn: `${env.otp.expiresMinutes || 10}m`,
+      issuer: 'skillsetu-auth-service',
+      audience: 'skillsetu-login-otp-challenge',
+    }
+  );
+};
+
+/**
+ * Verifies a login OTP challenge token.
+ */
+export const verifyLoginChallengeToken = (token) => {
+  const payload = jwt.verify(token, env.jwt.accessSecret, {
+    issuer: 'skillsetu-auth-service',
+    audience: 'skillsetu-login-otp-challenge',
+  });
+  if (payload?.type !== 'LOGIN_OTP_CHALLENGE' || !payload?.sub || !payload?.email) {
+    throw new Error('Invalid login challenge payload');
+  }
+  return payload;
+};
+
+/**
  * Generates a cryptographically secure random hex string.
  * Used for refresh tokens, email verification tokens, and password reset tokens.
  * @param {number} [bytes=40] - Number of random bytes.
@@ -61,6 +97,8 @@ export const hashToken = (rawToken) => {
 export default {
   generateAccessToken,
   verifyAccessToken,
+  generateLoginChallengeToken,
+  verifyLoginChallengeToken,
   generateRandomToken,
   hashToken,
 };

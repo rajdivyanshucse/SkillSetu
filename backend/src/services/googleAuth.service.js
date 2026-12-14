@@ -2,8 +2,9 @@ import { OAuth2Client } from 'google-auth-library';
 import prisma from '../config/db.js';
 import env from '../config/env.js';
 import { ApiError } from '../utils/apiError.js';
-import { createAuthSession } from './token.service.js';
+import { generateLoginChallengeToken } from '../utils/token.js';
 import { logAuthEvent } from './audit.service.js';
+import otpService, { OTP_PURPOSES } from './otp.service.js';
 
 const client = new OAuth2Client(env.google.clientId || undefined);
 
@@ -264,22 +265,44 @@ export const authenticateWithGoogle = async ({
     }
   }
 
-  // 5. Create full authenticated session with standard JWT & refresh token
-  const sessionData = await createAuthSession({
-    user,
+  // 5. Do NOT create an authenticated session directly with Google — require Email OTP verification
+  const otpResult = await otpService.createAndSendOtp({
+    email: user.email,
+    userId: user.id,
+    purpose: OTP_PURPOSES.LOGIN_OTP,
+    providerLabel: 'Google Sign-In',
+    skipCooldown: true,
+  });
+
+  const loginToken = generateLoginChallengeToken({
+    userId: user.id,
+    email: user.email,
+    provider: 'GOOGLE',
+    isNewUser,
+  });
+
+  await logAuthEvent({
+    userId: user.id,
+    action: 'GOOGLE_OTP_SENT',
     ipAddress,
     userAgent,
+    metadata: { googleId, email: user.email, isNewUser },
   });
 
   return {
-    user: sanitizeUser(user),
-    tokens: {
-      accessToken: sessionData.accessToken,
-      refreshToken: sessionData.refreshToken,
-      expiresAt: sessionData.expiresAt,
-    },
-    sessionId: sessionData.sessionId,
+    requiresOtp: true,
+    purpose: OTP_PURPOSES.LOGIN_OTP,
+    provider: 'GOOGLE',
+    email: user.email,
+    loginToken,
     isNewUser,
+    user: {
+      id: user.id,
+      email: user.email,
+      accountType: user.accountType,
+      googleId: user.googleId,
+    },
+    ...(otpResult?.devOtp && { devOtp: otpResult.devOtp }),
   };
 };
 

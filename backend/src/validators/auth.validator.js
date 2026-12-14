@@ -130,9 +130,27 @@ export const resendOtpSchema = {
       .trim()
       .email('Invalid email address format')
       .toLowerCase(),
-    purpose: z.enum(['EMAIL_VERIFICATION', 'PASSWORD_RESET'], {
-      required_error: 'Purpose must be either EMAIL_VERIFICATION or PASSWORD_RESET',
+    purpose: z.enum(['EMAIL_VERIFICATION', 'PASSWORD_RESET', 'LOGIN_OTP'], {
+      required_error: 'Purpose must be EMAIL_VERIFICATION, PASSWORD_RESET, or LOGIN_OTP',
     }),
+    loginToken: z.string().min(10, 'Invalid login challenge token').optional(),
+  }),
+};
+
+export const verifyLoginOtpSchema = {
+  body: z.object({
+    email: z
+      .string({ required_error: 'Email is required' })
+      .trim()
+      .email('Invalid email address format')
+      .toLowerCase(),
+    otp: z
+      .string({ required_error: 'OTP is required' })
+      .length(6, 'OTP must be exactly 6 digits')
+      .regex(/^\d{6}$/, 'OTP must contain only numbers'),
+    loginToken: z
+      .string({ required_error: 'Login challenge token is required' })
+      .min(10, 'Invalid login challenge token'),
   }),
 };
 
@@ -163,5 +181,6 @@ export default {
   googleAuthSchema,
   verifyEmailOtpSchema,
   resendOtpSchema,
+  verifyLoginOtpSchema,
   verifyPasswordResetOtpSchema,
 };

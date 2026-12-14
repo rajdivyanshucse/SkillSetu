@@ -38,6 +38,32 @@ export const useGoogleAuth = ({ accountType = 'INDIVIDUAL', buttonText = 'contin
           accountType,
         });
 
+        if (result?.requiresOtp) {
+          try {
+            sessionStorage.setItem(
+              'skillsetu_pending_login',
+              JSON.stringify({
+                email: result.email,
+                loginToken: result.loginToken,
+                purpose: result.purpose || 'LOGIN_OTP',
+                provider: result.provider || 'GOOGLE',
+                isNewUser: Boolean(result.isNewUser),
+              })
+            );
+          } catch {
+            // ignore storage errors
+          }
+
+          addToast({
+            title: 'Verification Code Sent',
+            message: `Enter the 6-digit OTP sent to ${result.email} to complete Google Sign-In.`,
+            type: 'info',
+          });
+
+          navigate(`/verify-email?mode=login&provider=google&email=${encodeURIComponent(result.email)}`);
+          return;
+        }
+
         addToast({
           title: 'Authentication Successful',
           message: result.isNewUser ? 'Welcome to SkillSetu!' : 'Welcome back!',

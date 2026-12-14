@@ -86,12 +86,28 @@ export const login = async (req, res, next) => {
       userAgent,
     });
 
+    if (result.requiresOtp) {
+      return sendSuccess(res, {
+        statusCode: 200,
+        message: 'Verification code sent to your email address',
+        data: {
+          requiresOtp: true,
+          purpose: result.purpose,
+          provider: result.provider,
+          email: result.email,
+          loginToken: result.loginToken,
+          ...(result.devOtp && { devOtp: result.devOtp }),
+        },
+      });
+    }
+
     setRefreshTokenCookie(res, result.tokens.refreshToken, result.tokens.expiresAt);
 
     return sendSuccess(res, {
       statusCode: 200,
       message: 'Logged in successfully',
       data: {
+        requiresOtp: false,
         user: result.user,
         tokens: result.tokens,
         sessionId: result.sessionId,
@@ -347,7 +363,8 @@ export const resetPassword = async (req, res, next) => {
 
 /**
  * POST /api/v1/auth/google
- * Authenticates user with Google credential / ID token
+ * Verifies Google credential and sends a 6-digit OTP to the Google account email.
+ * Does NOT establish a session until OTP verification completes.
  */
 export const googleAuth = async (req, res, next) => {
   try {
@@ -359,15 +376,50 @@ export const googleAuth = async (req, res, next) => {
       userAgent,
     });
 
+    return sendSuccess(res, {
+      statusCode: 200,
+      message: 'Google account verified. Enter the 6-digit verification code sent to your email.',
+      data: {
+        requiresOtp: true,
+        purpose: result.purpose,
+        provider: result.provider,
+        email: result.email,
+        loginToken: result.loginToken,
+        isNewUser: result.isNewUser,
+        user: result.user,
+        ...(result.devOtp && { devOtp: result.devOtp }),
+      },
+    });
+  } catch (error) {
+    return next(error);
+  }
+};
+
+/**
+ * POST /api/v1/auth/otp/verify-login
+ * Verifies 6-digit Login OTP (from email/password or Google Sign-In) and issues session tokens.
+ */
+export const verifyLoginOtp = async (req, res, next) => {
+  try {
+    const { ipAddress, userAgent } = getClientMeta(req);
+    const result = await authService.verifyLoginWithOtp({
+      email: req.body.email,
+      otp: req.body.otp,
+      loginToken: req.body.loginToken,
+      ipAddress,
+      userAgent,
+    });
+
     setRefreshTokenCookie(res, result.tokens.refreshToken, result.tokens.expiresAt);
 
     return sendSuccess(res, {
       statusCode: 200,
-      message: result.isNewUser ? 'Google account created successfully' : 'Signed in with Google successfully',
+      message: 'Sign-in verified successfully',
       data: {
         user: result.user,
         tokens: result.tokens,
         sessionId: result.sessionId,
+        provider: result.provider,
         isNewUser: result.isNewUser,
       },
     });
@@ -415,6 +467,7 @@ export const resendOtp = async (req, res, next) => {
     const result = await authService.resendOtp({
       email: req.body.email,
       purpose: req.body.purpose,
+      loginToken: req.body.loginToken,
     });
 
     return sendSuccess(res, {
@@ -471,6 +524,7 @@ export default {
   resetPassword,
   googleAuth,
   verifyEmailOtp,
+  verifyLoginOtp,
   resendOtp,
   verifyPasswordResetOtp,
 };

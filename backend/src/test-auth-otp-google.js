@@ -301,17 +301,52 @@ async function runTests() {
     assert(oldLoginRes.status === 401, 'Login with old password is now rejected');
     passedCount++;
 
-    // Verify new password is accepted
-    const newLoginRes = await request('/auth/login', {
+    // Verify new password is accepted and requires Email OTP (no direct session)
+    const newLoginChallengeRes = await request('/auth/login', {
       method: 'POST',
       body: {
         email: testEmail,
         password: newPassword,
       },
     });
-    assert(newLoginRes.status === 200, 'Login with new password succeeds');
-    assert(Boolean(newLoginRes.data.data.tokens.accessToken), 'Returns fresh access token');
-    passedCount += 2;
+    assert(newLoginChallengeRes.status === 200, 'Login with new password succeeds step 1');
+    assert(newLoginChallengeRes.data.data.requiresOtp === true, 'Email login requires OTP verification');
+    assert(newLoginChallengeRes.data.data.tokens === undefined, 'No direct tokens returned before Login OTP');
+    assert(Boolean(newLoginChallengeRes.data.data.loginToken), 'Returns signed loginToken challenge');
+    assert(Boolean(newLoginChallengeRes.data.data.devOtp), 'Login OTP sent to user email');
+    passedCount += 5;
+
+    // Resend Login OTP without loginToken fails; with loginToken hits cooldown cleanly
+    const unauthResendLoginRes = await request('/auth/otp/resend', {
+      method: 'POST',
+      body: { email: testEmail, purpose: 'LOGIN_OTP' },
+    });
+    assert(unauthResendLoginRes.status === 401, 'LOGIN_OTP resend without loginToken is rejected');
+    passedCount++;
+
+    // Verify wrong Login OTP fails; valid Login OTP completes sign-in
+    const wrongLoginOtpRes = await request('/auth/otp/verify-login', {
+      method: 'POST',
+      body: {
+        email: testEmail,
+        otp: '000000',
+        loginToken: newLoginChallengeRes.data.data.loginToken,
+      },
+    });
+    assert(wrongLoginOtpRes.status === 400, 'Wrong Login OTP is rejected');
+
+    const verifyLoginRes = await request('/auth/otp/verify-login', {
+      method: 'POST',
+      body: {
+        email: testEmail,
+        otp: newLoginChallengeRes.data.data.devOtp,
+        loginToken: newLoginChallengeRes.data.data.loginToken,
+      },
+    });
+    assert(verifyLoginRes.status === 200, 'Valid Login OTP completes sign-in with 200 OK');
+    assert(Boolean(verifyLoginRes.data.data.tokens.accessToken), 'Returns fresh access token after OTP verification');
+    assert(Boolean(verifyLoginRes.data.data.tokens.refreshToken), 'Returns fresh refresh token after OTP verification');
+    passedCount += 4;
 
     // Reset token cannot be reused
     const reuseResetRes = await request('/auth/reset-password', {
@@ -325,9 +360,9 @@ async function runTests() {
     passedCount++;
 
     // -----------------------------------------------------------------
-    // TEST GROUP 5: GOOGLE IDENTITY INTEGRATION & ACCOUNT LINKING
+    // TEST GROUP 5: GOOGLE IDENTITY INTEGRATION & ACCOUNT LINKING (OTP-GATED)
     // -----------------------------------------------------------------
-    console.log('\n--- 9. Google Identity & Account Linking ---');
+    console.log('\n--- 9. Google Identity, OTP Gate & Account Linking ---');
 
     // Case 1: Missing or invalid Google credential
     const missingGoogleRes = await request('/auth/google', {
@@ -376,7 +411,7 @@ async function runTests() {
     assert(invalidGoogleRes.status === 401, 'Invalid Google credential returns 401 Unauthorized');
     passedCount++;
 
-    // Test Case A: New Google registration
+    // Test Case A: New Google registration -> MUST require Email OTP (no direct login)
     const newGoogleRes = await request('/auth/google', {
       method: 'POST',
       body: {
@@ -384,33 +419,52 @@ async function runTests() {
         accountType: 'INDIVIDUAL',
       },
     });
-    assert(newGoogleRes.status === 200, 'New Google user returns 200 OK');
+    assert(newGoogleRes.status === 200, 'New Google user step 1 returns 200 OK');
+    assert(newGoogleRes.data.data.requiresOtp === true, 'Google login requires OTP verification (no direct login)');
+    assert(newGoogleRes.data.data.tokens === undefined, 'No direct tokens returned by /auth/google before OTP');
     assert(newGoogleRes.data.data.isNewUser === true, 'Response marks isNewUser: true');
-    assert(newGoogleRes.data.data.user.email === testGoogleEmail, 'User created with verified Google email');
-    assert(newGoogleRes.data.data.user.emailVerified === true, 'User emailVerified is true');
-    assert(Boolean(newGoogleRes.data.data.tokens.accessToken), 'Google auth receives SkillSetu access token');
-    assert(Boolean(newGoogleRes.data.data.tokens.refreshToken), 'Google auth receives SkillSetu refresh token');
-    passedCount += 6;
+    assert(newGoogleRes.data.data.email === testGoogleEmail, 'OTP sent to verified Google email');
+    assert(Boolean(newGoogleRes.data.data.loginToken), 'Google step 1 returns signed loginToken');
+    assert(Boolean(newGoogleRes.data.data.devOtp), 'Google login generates 6-digit OTP');
+    passedCount += 7;
 
-    // Test Case B: Existing Google user logs in again
+    // Complete Google Sign-In by verifying the OTP sent to the Google email
+    const newGoogleOtpVerifyRes = await request('/auth/otp/verify-login', {
+      method: 'POST',
+      body: {
+        email: testGoogleEmail,
+        otp: newGoogleRes.data.data.devOtp,
+        loginToken: newGoogleRes.data.data.loginToken,
+      },
+    });
+    assert(newGoogleOtpVerifyRes.status === 200, 'Google OTP verification succeeds with 200 OK');
+    assert(newGoogleOtpVerifyRes.data.data.user.email === testGoogleEmail, 'Authenticated user matches Google email');
+    assert(newGoogleOtpVerifyRes.data.data.user.emailVerified === true, 'User emailVerified is true');
+    assert(Boolean(newGoogleOtpVerifyRes.data.data.tokens.accessToken), 'Google OTP verification issues SkillSetu access token');
+    assert(Boolean(newGoogleOtpVerifyRes.data.data.tokens.refreshToken), 'Google OTP verification issues SkillSetu refresh token');
+    passedCount += 5;
+
+    // Test Case B: Existing Google user logs in again -> also requires OTP
     const repeatGoogleRes = await request('/auth/google', {
       method: 'POST',
       body: { credential: 'valid_new_token' },
     });
-    assert(repeatGoogleRes.status === 200, 'Existing Google user returns 200 OK');
+    assert(repeatGoogleRes.status === 200, 'Existing Google user step 1 returns 200 OK');
+    assert(repeatGoogleRes.data.data.requiresOtp === true, 'Existing Google user also requires OTP');
     assert(repeatGoogleRes.data.data.isNewUser === false, 'Existing user marks isNewUser: false');
-    assert(repeatGoogleRes.data.data.user.id === newGoogleRes.data.data.user.id, 'Reuses existing user account');
-    passedCount += 3;
+    assert(repeatGoogleRes.data.data.user.id === newGoogleOtpVerifyRes.data.data.user.id, 'Reuses existing user account');
+    passedCount += 4;
 
-    // Test Case C: Existing email/password user connects with same verified Google email
+    // Test Case C: Existing email/password user connects with same verified Google email -> links safely + requires OTP
     const linkGoogleRes = await request('/auth/google', {
       method: 'POST',
       body: { credential: 'link_google_token' },
     });
-    assert(linkGoogleRes.status === 200, 'Account linking returns 200 OK');
-    assert(linkGoogleRes.data.data.user.email === testEmail, 'Linked to existing account without duplicating');
+    assert(linkGoogleRes.status === 200, 'Account linking step 1 returns 200 OK');
+    assert(linkGoogleRes.data.data.requiresOtp === true, 'Account linking also requires OTP');
+    assert(linkGoogleRes.data.data.email === testEmail, 'Linked to existing account without duplicating');
     assert(linkGoogleRes.data.data.user.googleId !== null, 'googleId is linked to account');
-    passedCount += 3;
+    passedCount += 4;
 
     // Restore original method
     googleAuthService.verifyGoogleIdToken = originalVerify;

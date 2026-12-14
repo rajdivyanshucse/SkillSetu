@@ -56,6 +56,32 @@ export const LoginPage = () => {
 
     try {
       const data = await login({ email, password });
+
+      if (data?.requiresOtp) {
+        try {
+          sessionStorage.setItem(
+            'skillsetu_pending_login',
+            JSON.stringify({
+              email: data.email,
+              loginToken: data.loginToken,
+              purpose: data.purpose || 'LOGIN_OTP',
+              provider: data.provider || 'EMAIL',
+            })
+          );
+        } catch {
+          // ignore storage errors
+        }
+
+        addToast({
+          title: 'Verification Code Sent',
+          message: `We sent a 6-digit login code to ${data.email}.`,
+          type: 'info',
+        });
+
+        navigate(`/verify-email?mode=login&provider=email&email=${encodeURIComponent(data.email)}`);
+        return;
+      }
+
       addToast({
         title: 'Authentication Successful',
         message: 'Welcome back to SkillSetu Intelligence OS.',

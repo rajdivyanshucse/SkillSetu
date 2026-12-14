@@ -71,6 +71,7 @@ class ApiClient {
     register: (userData) => this.request('/auth/register', { method: 'POST', body: JSON.stringify(userData) }),
     googleLogin: (data) => this.request('/auth/google', { method: 'POST', body: JSON.stringify(data) }),
     verifyEmailOtp: (data) => this.request('/auth/otp/verify-email', { method: 'POST', body: JSON.stringify(data) }),
+    verifyLoginOtp: (data) => this.request('/auth/otp/verify-login', { method: 'POST', body: JSON.stringify(data) }),
     resendOtp: (data) => this.request('/auth/otp/resend', { method: 'POST', body: JSON.stringify(data) }),
     forgotPassword: (data) => this.request('/auth/forgot-password', { method: 'POST', body: JSON.stringify(data) }),
     verifyPasswordResetOtp: (data) => this.request('/auth/otp/verify-password-reset', { method: 'POST', body: JSON.stringify(data) }),

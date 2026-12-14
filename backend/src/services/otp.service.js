@@ -1,13 +1,14 @@
 import crypto from 'node:crypto';
 import prisma from '../config/db.js';
 import env from '../config/env.js';
-import { hashToken } from '../utils/token.js';
+import { hashToken, verifyLoginChallengeToken } from '../utils/token.js';
 import { ApiError } from '../utils/apiError.js';
 import emailService from './email.service.js';
 
 export const OTP_PURPOSES = {
   EMAIL_VERIFICATION: 'EMAIL_VERIFICATION',
   PASSWORD_RESET: 'PASSWORD_RESET',
+  LOGIN_OTP: 'LOGIN_OTP',
 };
 
 class OtpService {
@@ -24,7 +25,7 @@ class OtpService {
    * Enforces 60-second cooldown on active OTPs.
    * Invalidates previously active codes for this email + purpose.
    */
-  async createAndSendOtp({ email, userId = null, purpose }) {
+  async createAndSendOtp({ email, userId = null, purpose, providerLabel = 'Sign-In', skipCooldown = false }) {
     if (!email || typeof email !== 'string') {
       throw ApiError.badRequest('Valid email address is required', 'EMAIL_REQUIRED');
     }
@@ -36,24 +37,26 @@ class OtpService {
     const normalizedEmail = email.toLowerCase().trim();
 
     // 1. Check for active OTP within resend cooldown window
-    const recentOtp = await prisma.authOtp.findFirst({
-      where: {
-        email: normalizedEmail,
-        purpose,
-        consumedAt: null,
-      },
-      orderBy: { createdAt: 'desc' },
-    });
+    if (!skipCooldown) {
+      const recentOtp = await prisma.authOtp.findFirst({
+        where: {
+          email: normalizedEmail,
+          purpose,
+          consumedAt: null,
+        },
+        orderBy: { createdAt: 'desc' },
+      });
 
-    if (recentOtp && recentOtp.lastSentAt) {
-      const elapsedSeconds = Math.floor((Date.now() - new Date(recentOtp.lastSentAt).getTime()) / 1000);
-      const cooldown = env.otp.resendCooldownSeconds;
-      if (elapsedSeconds < cooldown) {
-        const remaining = cooldown - elapsedSeconds;
-        throw ApiError.tooManyRequests(
-          `Please wait ${remaining} second${remaining === 1 ? '' : 's'} before requesting a new code.`,
-          'OTP_COOLDOWN'
-        );
+      if (recentOtp && recentOtp.lastSentAt) {
+        const elapsedSeconds = Math.floor((Date.now() - new Date(recentOtp.lastSentAt).getTime()) / 1000);
+        const cooldown = env.otp.resendCooldownSeconds;
+        if (elapsedSeconds < cooldown) {
+          const remaining = cooldown - elapsedSeconds;
+          throw ApiError.tooManyRequests(
+            `Please wait ${remaining} second${remaining === 1 ? '' : 's'} before requesting a new code.`,
+            'OTP_COOLDOWN'
+          );
+        }
       }
     }
 
@@ -93,6 +96,8 @@ class OtpService {
       await emailService.sendVerificationOtpEmail({ to: normalizedEmail, otp: rawOtp });
     } else if (purpose === OTP_PURPOSES.PASSWORD_RESET) {
       await emailService.sendPasswordResetOtpEmail({ to: normalizedEmail, otp: rawOtp });
+    } else if (purpose === OTP_PURPOSES.LOGIN_OTP) {
+      await emailService.sendLoginOtpEmail({ to: normalizedEmail, otp: rawOtp, providerLabel });
     }
 
     return {
@@ -208,14 +213,36 @@ class OtpService {
   }
 
   /**
-   * Resend OTP for email verification or password reset.
+   * Resend OTP for email verification, login verification, or password reset.
    */
-  async resendOtp({ email, purpose }) {
+  async resendOtp({ email, purpose, loginToken = null }) {
     if (!email || !purpose) {
       throw ApiError.badRequest('Email and purpose are required', 'MISSING_RESEND_FIELDS');
     }
 
     const normalizedEmail = email.toLowerCase().trim();
+
+    let providerLabel = 'Sign-In';
+    if (purpose === OTP_PURPOSES.LOGIN_OTP) {
+      if (!loginToken) {
+        throw ApiError.unauthorized(
+          'Sign-in session expired. Please sign in again to request a new code.',
+          'INVALID_LOGIN_CHALLENGE'
+        );
+      }
+      try {
+        const challenge = verifyLoginChallengeToken(loginToken);
+        if (challenge.email.toLowerCase().trim() !== normalizedEmail) {
+          throw new Error('Challenge email mismatch');
+        }
+        providerLabel = challenge.provider === 'GOOGLE' ? 'Google Sign-In' : 'Email Sign-In';
+      } catch {
+        throw ApiError.unauthorized(
+          'Sign-in verification session has expired. Please sign in again.',
+          'INVALID_LOGIN_CHALLENGE'
+        );
+      }
+    }
 
     // Look up user if registered
     const user = await prisma.user.findUnique({
@@ -234,6 +261,7 @@ class OtpService {
       email: normalizedEmail,
       userId: user?.id || null,
       purpose,
+      providerLabel,
     });
   }
 }

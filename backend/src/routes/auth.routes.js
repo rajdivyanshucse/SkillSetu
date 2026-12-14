@@ -15,6 +15,7 @@ import {
   sessionIdParamSchema,
   googleAuthSchema,
   verifyEmailOtpSchema,
+  verifyLoginOtpSchema,
   resendOtpSchema,
   verifyPasswordResetOtpSchema,
 } from '../validators/auth.validator.js';
@@ -64,6 +65,13 @@ router.post(
   authRateLimiter,
   validate(verifyEmailOtpSchema),
   authController.verifyEmailOtp
+);
+
+router.post(
+  '/otp/verify-login',
+  authRateLimiter,
+  validate(verifyLoginOtpSchema),
+  authController.verifyLoginOtp
 );
 
 router.post(

@@ -5,6 +5,10 @@
 import http from 'node:http';
 import app from './app.js';
 import prisma from './config/db.js';
+import env from './config/env.js';
+
+env.authDevShowOtp = true;
+env.isTest = true;
 
 let server;
 let baseUrl;
@@ -139,17 +143,26 @@ const runTests = async () => {
     test('Invalid payload returns 422 Unprocessable Entity', res4.status === 422);
     test('Returns validation error details', res4.body?.error?.code === 'VALIDATION_ERROR');
 
-    // Test 5: Successful Login
-    console.log('\n--- 5. User Login ---');
-    const res5 = await makeRequest('/auth/login', {
+    // Test 5: Successful Login (2-step OTP challenge)
+    console.log('\n--- 5. User Login (OTP-Gated) ---');
+    const res5Challenge = await makeRequest('/auth/login', {
       method: 'POST',
       body: JSON.stringify({
         email: individualEmail,
         password: testPassword,
       }),
     });
-    test('Successful login returns 200 OK', res5.status === 200);
-    test('Login response contains valid accessToken and refreshToken', Boolean(res5.body?.data?.tokens?.accessToken && res5.body?.data?.tokens?.refreshToken));
+    test('Login step 1 returns 200 OK with requiresOtp: true and loginToken', res5Challenge.status === 200 && res5Challenge.body?.data?.requiresOtp === true && Boolean(res5Challenge.body?.data?.loginToken));
+    test('Login step 1 does NOT return direct tokens before OTP verification', res5Challenge.body?.data?.tokens === undefined);
+    const res5 = await makeRequest('/auth/otp/verify-login', {
+      method: 'POST',
+      body: JSON.stringify({
+        email: individualEmail,
+        otp: res5Challenge.body?.data?.devOtp,
+        loginToken: res5Challenge.body?.data?.loginToken,
+      }),
+    });
+    test('Verify Login OTP returns 200 OK with valid accessToken and refreshToken', res5.status === 200 && Boolean(res5.body?.data?.tokens?.accessToken && res5.body?.data?.tokens?.refreshToken));
     test('Password hash is NEVER returned in login response (Test 25)', res5.body?.data?.user?.passwordHash === undefined);
 
     // Test 6: Invalid Password
@@ -295,15 +308,23 @@ const runTests = async () => {
     });
     test('Reset password with valid token returns 200 OK', res18.status === 200);
 
-    // Verify login with new password succeeds
-    const res18Login = await makeRequest('/auth/login', {
+    // Verify login with new password succeeds (2-step OTP)
+    const res18Challenge = await makeRequest('/auth/login', {
       method: 'POST',
       body: JSON.stringify({
         email: individualEmail,
         password: newPassword,
       }),
     });
-    test('Login with newly reset password returns 200 OK', res18Login.status === 200);
+    const res18Login = await makeRequest('/auth/otp/verify-login', {
+      method: 'POST',
+      body: JSON.stringify({
+        email: individualEmail,
+        otp: res18Challenge.body?.data?.devOtp,
+        loginToken: res18Challenge.body?.data?.loginToken,
+      }),
+    });
+    test('Login with newly reset password completes OTP verification and returns 200 OK', res18Login.status === 200);
     const activeAccessToken = res18Login.body?.data?.tokens?.accessToken;
 
     // Test 19: Expired / Reused Reset Token
@@ -331,11 +352,19 @@ const runTests = async () => {
 
     // Test 21: Session Listing
     console.log('\n--- 21. Session Management ---');
-    const res21Login = await makeRequest('/auth/login', {
+    const res21Challenge = await makeRequest('/auth/login', {
       method: 'POST',
       body: JSON.stringify({
         email: individualEmail,
         password: finalPassword,
+      }),
+    });
+    const res21Login = await makeRequest('/auth/otp/verify-login', {
+      method: 'POST',
+      body: JSON.stringify({
+        email: individualEmail,
+        otp: res21Challenge.body?.data?.devOtp,
+        loginToken: res21Challenge.body?.data?.loginToken,
       }),
     });
     const currentAccessToken = res21Login.body?.data?.tokens?.accessToken;

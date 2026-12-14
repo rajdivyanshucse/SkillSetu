@@ -135,14 +135,15 @@ export const AuthProvider = ({ children }) => {
   }, [clearSession, setSession]);
 
   /**
-   * 1. Email + Password Login
+   * 1. Email + Password Login (Step 1: verifies password and sends OTP unless demo sandbox)
    */
   const login = useCallback(async ({ email, password }) => {
     setAuthError(null);
     try {
       const res = await api.auth.login({ email, password });
-      const { user: authedUser, tokens } = res.data;
-      setSession(authedUser, tokens);
+      if (!res.data?.requiresOtp && res.data?.tokens && res.data?.user) {
+        setSession(res.data.user, res.data.tokens);
+      }
       return res.data;
     } catch (err) {
       setAuthError(err.message || 'Login failed');
@@ -165,14 +166,15 @@ export const AuthProvider = ({ children }) => {
   }, []);
 
   /**
-   * 3. Google Sign-In / Registration
+   * 3. Google Sign-In / Registration (Step 1: verifies Google token and sends OTP to Google email)
    */
   const loginWithGoogle = useCallback(async ({ credential, accountType = 'INDIVIDUAL' }) => {
     setAuthError(null);
     try {
       const res = await api.auth.googleLogin({ credential, accountType });
-      const { user: authedUser, tokens } = res.data;
-      setSession(authedUser, tokens);
+      if (!res.data?.requiresOtp && res.data?.tokens && res.data?.user) {
+        setSession(res.data.user, res.data.tokens);
+      }
       return res.data;
     } catch (err) {
       setAuthError(err.message || 'Google sign-in failed');
@@ -181,7 +183,7 @@ export const AuthProvider = ({ children }) => {
   }, [setSession]);
 
   /**
-   * 4. Verify Email OTP
+   * 4. Verify Email OTP (Registration)
    */
   const verifyEmailOtp = useCallback(async ({ email, otp }) => {
     setAuthError(null);
@@ -201,12 +203,34 @@ export const AuthProvider = ({ children }) => {
   }, [setSession]);
 
   /**
-   * 5. Resend OTP
+   * 4b. Verify Login OTP (Email/Password & Google Sign-In Step 2)
    */
-  const resendOtp = useCallback(async ({ email, purpose }) => {
+  const verifyLoginOtp = useCallback(async ({ email, otp, loginToken }) => {
     setAuthError(null);
     try {
-      const res = await api.auth.resendOtp({ email, purpose });
+      const res = await api.auth.verifyLoginOtp({ email, otp, loginToken });
+      const { user: authedUser, tokens } = res.data;
+      if (tokens && authedUser) {
+        setSession(authedUser, tokens);
+      }
+      return res.data;
+    } catch (err) {
+      setAuthError(err.message || 'Login OTP verification failed');
+      throw err;
+    }
+  }, [setSession]);
+
+  /**
+   * 5. Resend OTP
+   */
+  const resendOtp = useCallback(async ({ email, purpose, loginToken }) => {
+    setAuthError(null);
+    try {
+      const res = await api.auth.resendOtp({
+        email,
+        purpose,
+        ...(loginToken && { loginToken }),
+      });
       return res.data;
     } catch (err) {
       setAuthError(err.message || 'Failed to resend code');
@@ -280,6 +304,7 @@ export const AuthProvider = ({ children }) => {
     register,
     loginWithGoogle,
     verifyEmailOtp,
+    verifyLoginOtp,
     resendOtp,
     forgotPassword,
     verifyPasswordResetOtp,
@@ -294,6 +319,7 @@ export const AuthProvider = ({ children }) => {
     register,
     loginWithGoogle,
     verifyEmailOtp,
+    verifyLoginOtp,
     resendOtp,
     forgotPassword,
     verifyPasswordResetOtp,

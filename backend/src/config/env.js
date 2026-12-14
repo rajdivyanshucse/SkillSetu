@@ -39,12 +39,13 @@ const env = {
 
   // SMTP Email Configuration
   smtp: {
-    host: process.env.SMTP_HOST || '',
+    service: (process.env.SMTP_SERVICE || '').trim(),
+    host: (process.env.SMTP_HOST || '').trim(),
     port: Number.parseInt(process.env.SMTP_PORT || '587', 10),
     secure: process.env.SMTP_SECURE === 'true',
-    user: process.env.SMTP_USER || '',
-    pass: process.env.SMTP_PASS || '',
-    from: process.env.EMAIL_FROM || 'SkillSetu <noreply@skillsetu.com>',
+    user: (process.env.SMTP_USER || '').trim(),
+    pass: (process.env.SMTP_PASS || '').trim(),
+    from: (process.env.EMAIL_FROM || 'SkillSetu Security <no-reply@skillsetu.com>').replace(/^["']|["']$/g, '').trim(),
   },
 
   // OTP Configuration

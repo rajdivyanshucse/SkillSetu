@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Mail, CheckCircle2, ArrowRight, RotateCw, AlertCircle, ArrowLeft } from 'lucide-react';
+import { Mail, ArrowRight, RotateCw, AlertCircle, ArrowLeft } from 'lucide-react';
 import { useRouter, Link } from '../../router/Router';
 import { AuthLayout } from '../../components/auth/AuthLayout';
 import { AuthHeader } from '../../components/auth/AuthHeader';
@@ -10,9 +10,12 @@ import { useAuth } from '../../context/AuthContext';
 export const VerifyEmailPage = () => {
   const { navigate } = useRouter();
   const { addToast } = useToast();
-  const { verifyEmailOtp, resendOtp } = useAuth();
+  const { verifyEmailOtp, verifyLoginOtp, resendOtp } = useAuth();
 
   const [email, setEmail] = useState('');
+  const [mode, setMode] = useState('register'); // 'register' | 'login'
+  const [provider, setProvider] = useState('EMAIL'); // 'EMAIL' | 'GOOGLE'
+  const [loginToken, setLoginToken] = useState('');
   const [otp, setOtp] = useState(['', '', '', '', '', '']);
   const [countdown, setCountdown] = useState(60);
   const [canResend, setCanResend] = useState(false);
@@ -23,23 +26,45 @@ export const VerifyEmailPage = () => {
 
   const inputRefs = useRef([]);
 
-  // Read email from URL or sessionStorage
+  // Read email & verification mode (signup vs login/Google OTP) from URL and sessionStorage
   useEffect(() => {
-    let targetEmail = '';
-    if (typeof window !== 'undefined') {
-      const params = new URLSearchParams(window.location.search);
-      targetEmail = params.get('email') || '';
+    if (typeof window === 'undefined') return;
+
+    const params = new URLSearchParams(window.location.search);
+    const urlMode = params.get('mode');
+    const urlProvider = (params.get('provider') || '').toUpperCase();
+    let targetEmail = params.get('email') || '';
+
+    let pendingLogin = null;
+    try {
+      const rawPending = sessionStorage.getItem('skillsetu_pending_login');
+      if (rawPending) pendingLogin = JSON.parse(rawPending);
+    } catch {
+      pendingLogin = null;
+    }
+
+    if (urlMode === 'login' || (pendingLogin && (!targetEmail || pendingLogin.email === targetEmail))) {
+      setMode('login');
+      setProvider(urlProvider || pendingLogin?.provider || 'EMAIL');
+      setLoginToken(pendingLogin?.loginToken || '');
+      if (!targetEmail && pendingLogin?.email) {
+        targetEmail = pendingLogin.email;
+      }
+      if (!pendingLogin?.loginToken) {
+        setErrorMessage('Sign-in verification session expired or missing. Please return to Sign In and try again.');
+      }
+    } else {
+      setMode('register');
       if (!targetEmail) {
         try {
           targetEmail = sessionStorage.getItem('skillsetu_registered_email') || '';
-        } catch {}
+        } catch {
+          // ignore
+        }
       }
     }
-    if (targetEmail) {
-      setEmail(targetEmail);
-    } else {
-      setEmail('user@skillsetu.com');
-    }
+
+    setEmail(targetEmail || 'user@skillsetu.com');
   }, []);
 
   // Countdown timer for resend (60s)
@@ -49,6 +74,7 @@ export const VerifyEmailPage = () => {
       return () => clearTimeout(timer);
     }
     setCanResend(true);
+    return undefined;
   }, [countdown]);
 
   // Handle individual digit input
@@ -74,7 +100,7 @@ export const VerifyEmailPage = () => {
     }
   };
 
-  // Handle keyboard navigation (Backspace)
+  // Handle keyboard navigation (Backspace / Arrow keys)
   const handleKeyDown = (index, e) => {
     if (e.key === 'Backspace') {
       if (!otp[index] && index > 0 && inputRefs.current[index - 1]) {
@@ -101,7 +127,6 @@ export const VerifyEmailPage = () => {
     setOtp(newOtp);
     if (errorMessage) setErrorMessage(null);
 
-    // Focus last filled digit or next empty
     const nextIndex = Math.min(digits.length, 5);
     inputRefs.current[nextIndex]?.focus();
   };
@@ -116,10 +141,44 @@ export const VerifyEmailPage = () => {
       return;
     }
 
+    if (mode === 'login' && !loginToken) {
+      setErrorMessage('Sign-in session expired. Please return to Sign In.');
+      return;
+    }
+
     setIsVerifying(true);
     setErrorMessage(null);
 
     try {
+      if (mode === 'login') {
+        const res = await verifyLoginOtp({
+          email,
+          otp: code,
+          loginToken,
+        });
+
+        try {
+          sessionStorage.removeItem('skillsetu_pending_login');
+        } catch {
+          // ignore
+        }
+
+        addToast({
+          title: 'Sign-In Verified',
+          message: provider === 'GOOGLE'
+            ? 'Google Sign-In verified successfully. Welcome to SkillSetu!'
+            : 'Welcome back to SkillSetu Intelligence OS.',
+          type: 'success',
+        });
+
+        if (res.user?.accountType === 'ORGANIZATION') {
+          navigate('/organization');
+        } else {
+          navigate('/dashboard');
+        }
+        return;
+      }
+
       await verifyEmailOtp({
         email,
         otp: code,
@@ -160,7 +219,8 @@ export const VerifyEmailPage = () => {
     try {
       await resendOtp({
         email,
-        purpose: 'EMAIL_VERIFICATION',
+        purpose: mode === 'login' ? 'LOGIN_OTP' : 'EMAIL_VERIFICATION',
+        ...(mode === 'login' && loginToken ? { loginToken } : {}),
       });
 
       setCanResend(false);
@@ -188,6 +248,14 @@ export const VerifyEmailPage = () => {
   };
 
   const formattedCountdown = `00:${countdown < 10 ? `0${countdown}` : countdown}`;
+  const isLoginMode = mode === 'login';
+  const badgeText = isLoginMode
+    ? (provider === 'GOOGLE' ? 'Google Sign-In Verification' : 'Sign-In OTP Required')
+    : 'Email Verification Required';
+  const titleText = isLoginMode ? 'Verify your sign-in' : 'Verify your email';
+  const subtitleText = isLoginMode
+    ? `Enter the 6-digit verification code sent to your ${provider === 'GOOGLE' ? 'Google ' : ''}email address to finish signing in.`
+    : 'Enter the 6-digit numeric verification code sent to your inbox.';
 
   return (
     <AuthLayout>
@@ -198,9 +266,9 @@ export const VerifyEmailPage = () => {
         </div>
 
         <AuthHeader
-          badge="Email Verification Required"
-          title="Verify your email"
-          subtitle="Enter the 6-digit numeric verification code sent to your inbox."
+          badge={badgeText}
+          title={titleText}
+          subtitle={subtitleText}
         />
 
         {/* Email Display Banner */}
@@ -209,10 +277,10 @@ export const VerifyEmailPage = () => {
             {email}
           </span>
           <Link
-            href="/signup"
+            href={isLoginMode ? '/login' : '/signup'}
             className="text-xs text-brand-700 hover:text-brand-900 underline shrink-0 font-medium"
           >
-            Change email
+            {isLoginMode ? 'Use another account' : 'Change email'}
           </Link>
         </div>
 
@@ -274,11 +342,11 @@ export const VerifyEmailPage = () => {
             variant="primary"
             size="lg"
             isLoading={isVerifying}
-            disabled={otp.join('').length < 6 || isLocked}
+            disabled={otp.join('').length < 6 || isLocked || (isLoginMode && !loginToken)}
             rightIcon={<ArrowRight className="w-4 h-4" />}
             className="w-full justify-center"
           >
-            Verify Code
+            {isLoginMode ? 'Verify & Sign In' : 'Verify Code'}
           </Button>
         </form>
 
@@ -288,7 +356,7 @@ export const VerifyEmailPage = () => {
             <button
               type="button"
               onClick={handleResend}
-              disabled={isResending}
+              disabled={isResending || (isLoginMode && !loginToken)}
               className="inline-flex items-center gap-1.5 text-brand-700 hover:text-brand-900 font-semibold cursor-pointer underline disabled:opacity-50"
             >
               <RotateCw className={`w-3.5 h-3.5 ${isResending ? 'animate-spin' : ''}`} />

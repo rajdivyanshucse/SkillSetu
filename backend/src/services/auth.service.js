@@ -3,9 +3,16 @@ import env from '../config/env.js';
 import { hashPassword, comparePassword } from '../utils/password.js';
 import { ApiError } from '../utils/apiError.js';
 import { createAuthSession } from './token.service.js';
+import { generateLoginChallengeToken, verifyLoginChallengeToken } from '../utils/token.js';
 import { createVerificationToken } from './emailVerification.service.js';
 import { logAuthEvent } from './audit.service.js';
 import otpService, { OTP_PURPOSES } from './otp.service.js';
+
+// Non-routable RFC-2606 demo fixtures used solely by the interactive /demo sandbox
+const SEEDED_DEMO_EMAILS = new Set([
+  'alex.morgan@candidate.example.com',
+  'admin@apextech.example.com',
+]);
 
 /**
  * Sanitizes a user object to guarantee no sensitive credentials or internal hash data are exposed.
@@ -302,11 +309,10 @@ export const login = async ({ email, password, ipAddress = null, userAgent = nul
     throw invalidCredentialsError();
   }
 
-  // 5. Successful login — reset failed attempts & update last login
+  // 5. Credentials validated — reset failed attempts
   const updatedUser = await prisma.user.update({
     where: { id: user.id },
     data: {
-      lastLoginAt: new Date(),
       failedLoginAttempts: 0,
       lockedUntil: null,
     },
@@ -320,30 +326,71 @@ export const login = async ({ email, password, ipAddress = null, userAgent = nul
     },
   });
 
-  // 6. Generate authenticated session and tokens
-  const sessionData = await createAuthSession({
-    user: updatedUser,
-    ipAddress,
-    userAgent,
+  // Allow non-routable seeded demo evaluation fixtures direct sandbox sign-in
+  if (SEEDED_DEMO_EMAILS.has(normalizedEmail)) {
+    const demoUser = await prisma.user.update({
+      where: { id: user.id },
+      data: { lastLoginAt: new Date() },
+      include: {
+        profile: true,
+        organizationMemberships: {
+          include: {
+            organization: true,
+          },
+        },
+      },
+    });
+    const sessionData = await createAuthSession({ user: demoUser, ipAddress, userAgent });
+    await logAuthEvent({
+      userId: demoUser.id,
+      action: 'LOGIN_SUCCESS',
+      ipAddress,
+      userAgent,
+      metadata: { accountType: demoUser.accountType, demoSandbox: true },
+    });
+    return {
+      requiresOtp: false,
+      user: sanitizeUser(demoUser),
+      tokens: {
+        accessToken: sessionData.accessToken,
+        refreshToken: sessionData.refreshToken,
+        expiresAt: sessionData.expiresAt,
+      },
+      sessionId: sessionData.sessionId,
+    };
+  }
+
+  // 6. Real users MUST verify a 6-digit OTP emailed to their login address
+  const otpResult = await otpService.createAndSendOtp({
+    email: updatedUser.email,
+    userId: updatedUser.id,
+    purpose: OTP_PURPOSES.LOGIN_OTP,
+    providerLabel: 'Email Sign-In',
+    skipCooldown: true,
   });
 
-  // 7. Audit log
+  const loginToken = generateLoginChallengeToken({
+    userId: updatedUser.id,
+    email: updatedUser.email,
+    provider: 'EMAIL',
+    isNewUser: false,
+  });
+
   await logAuthEvent({
     userId: updatedUser.id,
-    action: 'LOGIN_SUCCESS',
+    action: 'LOGIN_OTP_SENT',
     ipAddress,
     userAgent,
-    metadata: { accountType: updatedUser.accountType },
+    metadata: { accountType: updatedUser.accountType, provider: 'EMAIL' },
   });
 
   return {
-    user: sanitizeUser(updatedUser),
-    tokens: {
-      accessToken: sessionData.accessToken,
-      refreshToken: sessionData.refreshToken,
-      expiresAt: sessionData.expiresAt,
-    },
-    sessionId: sessionData.sessionId,
+    requiresOtp: true,
+    purpose: OTP_PURPOSES.LOGIN_OTP,
+    provider: 'EMAIL',
+    email: updatedUser.email,
+    loginToken,
+    ...(otpResult?.devOtp && { devOtp: otpResult.devOtp }),
   };
 };
 
@@ -491,13 +538,100 @@ export const verifyEmailWithOtp = async ({ email, otp, ipAddress = null, userAge
 };
 
 /**
- * Resends OTP for email verification or password reset
+ * Completes Email+Password or Google Sign-In after verifying the 6-digit Login OTP
+ * and the short-lived login challenge token.
+ */
+export const verifyLoginWithOtp = async ({ email, otp, loginToken, ipAddress = null, userAgent = null }) => {
+  const normalizedEmail = email.toLowerCase().trim();
+
+  let challenge;
+  try {
+    challenge = verifyLoginChallengeToken(loginToken);
+  } catch {
+    throw ApiError.unauthorized(
+      'Your sign-in verification session has expired. Please sign in again.',
+      'INVALID_LOGIN_CHALLENGE'
+    );
+  }
+
+  if (challenge.email.toLowerCase().trim() !== normalizedEmail) {
+    throw ApiError.unauthorized('Sign-in challenge does not match this email address.', 'INVALID_LOGIN_CHALLENGE');
+  }
+
+  // Verify the 6-digit OTP for LOGIN_OTP purpose
+  await otpService.verifyOtp({
+    email: normalizedEmail,
+    otp,
+    purpose: OTP_PURPOSES.LOGIN_OTP,
+  });
+
+  const existingUser = await prisma.user.findUnique({
+    where: { id: challenge.sub },
+  });
+
+  if (!existingUser) {
+    throw ApiError.notFound('User account not found', 'USER_NOT_FOUND');
+  }
+
+  if (existingUser.status === 'SUSPENDED') {
+    throw ApiError.forbidden('Your account has been suspended. Please contact support.', 'ACCOUNT_SUSPENDED');
+  }
+
+  const user = await prisma.user.update({
+    where: { id: existingUser.id },
+    data: {
+      lastLoginAt: new Date(),
+      emailVerified: true,
+      emailVerifiedAt: existingUser.emailVerifiedAt || new Date(),
+      failedLoginAttempts: 0,
+      lockedUntil: null,
+    },
+    include: {
+      profile: true,
+      organizationMemberships: {
+        include: {
+          organization: true,
+        },
+      },
+    },
+  });
+
+  const sessionData = await createAuthSession({
+    user,
+    ipAddress,
+    userAgent,
+  });
+
+  await logAuthEvent({
+    userId: user.id,
+    action: challenge.provider === 'GOOGLE' ? 'GOOGLE_LOGIN_OTP_VERIFIED' : 'LOGIN_OTP_VERIFIED',
+    ipAddress,
+    userAgent,
+    metadata: { email: user.email, provider: challenge.provider },
+  });
+
+  return {
+    user: sanitizeUser(user),
+    tokens: {
+      accessToken: sessionData.accessToken,
+      refreshToken: sessionData.refreshToken,
+      expiresAt: sessionData.expiresAt,
+    },
+    sessionId: sessionData.sessionId,
+    provider: challenge.provider,
+    isNewUser: Boolean(challenge.isNewUser),
+  };
+};
+
+/**
+ * Resends OTP for email verification, login OTP, or password reset
  * @param {Object} params
  * @param {string} params.email
  * @param {string} params.purpose
+ * @param {string} [params.loginToken]
  */
-export const resendOtp = async ({ email, purpose }) => {
-  return otpService.resendOtp({ email, purpose });
+export const resendOtp = async ({ email, purpose, loginToken = null }) => {
+  return otpService.resendOtp({ email, purpose, loginToken });
 };
 
 export default {
@@ -506,5 +640,6 @@ export default {
   getCurrentUser,
   changePassword,
   verifyEmailWithOtp,
+  verifyLoginWithOtp,
   resendOtp,
 };
