@@ -14,6 +14,7 @@ import { sendSuccess } from './utils/apiResponse.js';
 
 // Initialize Express application
 const app = express();
+app.set('trust proxy', 1);
 
 // 1. Correlation / Request ID Middleware
 app.use(requestId);

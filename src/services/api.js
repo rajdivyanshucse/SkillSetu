@@ -3,7 +3,21 @@
  * Provides standardized HTTP client communication with the SkillSetu Core Backend API.
  */
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_URL || 'http://localhost:5000/api/v1';
+const resolveApiBaseUrl = () => {
+  const configured = (import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_URL || '').trim();
+  if (configured) return configured.replace(/\/+$/, '');
+
+  if (typeof window !== 'undefined') {
+    const host = window.location.hostname;
+    if (host !== 'localhost' && host !== '127.0.0.1') {
+      return '/api/v1';
+    }
+  }
+
+  return 'http://localhost:5000/api/v1';
+};
+
+const API_BASE_URL = resolveApiBaseUrl();
 
 class ApiClient {
   constructor(baseUrl) {
@@ -53,8 +67,11 @@ class ApiClient {
       // Surface actionable message when backend API server is unreachable
       if (err instanceof TypeError && (err.message === 'Failed to fetch' || err.message?.includes('NetworkError'))) {
         console.warn(`[ApiClient] Network error calling ${endpoint}:`, err.message);
+        const hint = this.baseUrl.startsWith('/')
+          ? 'Please verify the /api/v1 backend deployment and environment variables.'
+          : 'Make sure the backend server is running.';
         const networkError = new Error(
-          `Cannot reach SkillSetu API server (${this.baseUrl}). Make sure the backend server is running on port 5000.`
+          `Cannot reach SkillSetu API server (${this.baseUrl}). ${hint}`
         );
         networkError.code = 'BACKEND_UNREACHABLE';
         throw networkError;

@@ -4691,7 +4691,10 @@ const memoryStore = new MemoryStore();
  * and falls back gracefully to in-memory store when local Postgres is unreachable.
  */
 function createSmartDbClient(realClient, fallbackStore) {
-  let isPostgresAvailable = null;
+  const isVercelLoopbackDb =
+    Boolean(process.env.VERCEL) &&
+    (!env.databaseUrl || env.databaseUrl.includes('localhost') || env.databaseUrl.includes('127.0.0.1'));
+  let isPostgresAvailable = isVercelLoopbackDb ? false : null;
 
   const wrapModelMethod = (modelName, methodName) => {
     return async (...args) => {
