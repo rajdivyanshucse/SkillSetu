@@ -4,14 +4,23 @@
  */
 
 const resolveApiBaseUrl = () => {
-  const configured = (import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_URL || '').trim();
-  if (configured) return configured.replace(/\/+$/, '');
+  const configured = (import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_URL || '')
+    .trim()
+    .replace(/\/+$/, '');
 
-  if (typeof window !== 'undefined') {
-    const host = window.location.hostname;
-    if (host !== 'localhost' && host !== '127.0.0.1') {
-      return '/api/v1';
-    }
+  const isRemoteHost =
+    typeof window !== 'undefined' &&
+    window.location.hostname !== 'localhost' &&
+    window.location.hostname !== '127.0.0.1';
+
+  // Ignore loopback URLs (e.g. http://localhost:5000/api/v1) when running on a deployed host like Vercel
+  const isLoopbackUrl = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(configured);
+  if (configured && !(isRemoteHost && isLoopbackUrl)) {
+    return configured;
+  }
+
+  if (isRemoteHost) {
+    return '/api/v1';
   }
 
   return 'http://localhost:5000/api/v1';

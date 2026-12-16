@@ -64,8 +64,11 @@ class EmailService {
       return { messageId: `dev-${Date.now()}` };
     }
 
-    console.warn('[EmailService] SMTP not configured in production. Mail dropped.');
-    return { dropped: true };
+    console.warn('[EmailService] SMTP not configured in production. Cannot send OTP email.');
+    throw ApiError.internal(
+      'Email OTP service is not configured on this server (SMTP environment variables missing).',
+      'EMAIL_SERVICE_NOT_CONFIGURED'
+    );
   }
 
   /**
