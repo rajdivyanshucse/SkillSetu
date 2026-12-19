@@ -3,24 +3,49 @@
  * Provides standardized HTTP client communication with the SkillSetu Core Backend API.
  */
 
-const resolveApiBaseUrl = () => {
-  const configured = (import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_URL || '')
-    .trim()
-    .replace(/\/+$/, '');
+const normalizeApiUrl = (rawUrl) => {
+  const trimmed = String(rawUrl || '').trim().replace(/\/+$/, '');
+  if (!trimmed) return '';
 
+  // Ensure full origin URLs (e.g. https://backend.onrender.com) include the /api/v1 prefix
+  try {
+    if (/^https?:\/\//i.test(trimmed)) {
+      const parsed = new URL(trimmed);
+      if (!parsed.pathname || parsed.pathname === '/') {
+        return `${trimmed}/api/v1`;
+      }
+    }
+  } catch {
+    return trimmed;
+  }
+
+  return trimmed;
+};
+
+const resolveApiBaseUrl = () => {
+  const rawConfigured = (import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_URL || '').trim();
   const isRemoteHost =
     typeof window !== 'undefined' &&
     window.location.hostname !== 'localhost' &&
     window.location.hostname !== '127.0.0.1';
 
-  // Ignore loopback URLs (e.g. http://localhost:5000/api/v1) when running on a deployed host like Vercel
-  const isLoopbackUrl = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(configured);
-  if (configured && !(isRemoteHost && isLoopbackUrl)) {
-    return configured;
-  }
+  // Support accidental "prod || local" strings safely while normalizing single URLs
+  const candidates = rawConfigured
+    .split('||')
+    .map((part) => normalizeApiUrl(part))
+    .filter(Boolean);
+
+  const isLoopbackUrl = (url) => /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(url);
 
   if (isRemoteHost) {
+    const remoteCandidate = candidates.find((url) => !isLoopbackUrl(url));
+    if (remoteCandidate) return remoteCandidate;
     return '/api/v1';
+  }
+
+  if (candidates.length > 0) {
+    const localCandidate = candidates.find((url) => isLoopbackUrl(url)) || candidates[0];
+    return localCandidate;
   }
 
   return 'http://localhost:5000/api/v1';
