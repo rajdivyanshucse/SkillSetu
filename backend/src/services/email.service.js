@@ -2,6 +2,13 @@ import nodemailer from 'nodemailer';
 import env from '../config/env.js';
 import { ApiError } from '../utils/apiError.js';
 
+const SOCKET_TIMEOUT_CONFIG = {
+  family: 4, // Force IPv4 to prevent ENETUNREACH/timeout on cloud containers lacking outbound IPv6
+  connectionTimeout: 10000,
+  greetingTimeout: 10000,
+  socketTimeout: 15000,
+};
+
 class EmailService {
   constructor() {
     this.transporter = null;
@@ -11,49 +18,96 @@ class EmailService {
 
     if (this.hasSmtpConfigured) {
       try {
-        const transportOptions = env.smtp.service
+        const transportOptions = env.smtp.host
           ? {
+              host: env.smtp.host,
+              port: env.smtp.port,
+              secure: env.smtp.secure,
+              ...(env.smtp.port === 587 && !env.smtp.secure ? { requireTLS: true } : {}),
+              auth: {
+                user: env.smtp.user,
+                pass: env.smtp.pass,
+              },
+              ...SOCKET_TIMEOUT_CONFIG,
+            }
+          : {
               service: env.smtp.service,
               auth: {
                 user: env.smtp.user,
                 pass: env.smtp.pass,
               },
-            }
-          : {
-              host: env.smtp.host,
-              port: env.smtp.port,
-              secure: env.smtp.secure,
-              auth: {
-                user: env.smtp.user,
-                pass: env.smtp.pass,
-              },
+              ...SOCKET_TIMEOUT_CONFIG,
             };
 
         this.transporter = nodemailer.createTransport(transportOptions);
       } catch (err) {
-        console.error('[EmailService] Failed to initialize SMTP transporter:', err.message);
+        console.error('[EmailService] Failed to initialize Nodemailer transporter:', err.message);
         this.transporter = null;
       }
     }
   }
 
   /**
-   * Internal helper to dispatch email via Nodemailer or gracefully fallback in dev
+   * Internal helper to dispatch email via Nodemailer SMTP or dev fallback
    */
   async _sendMail({ to, subject, text, html }) {
     if (this.transporter && this.hasSmtpConfigured) {
+      const mailPayload = {
+        from: env.smtp.from || env.smtp.user,
+        to,
+        subject,
+        text,
+        html,
+      };
+
       try {
-        return await this.transporter.sendMail({
-          from: env.smtp.from || env.smtp.user,
-          to,
-          subject,
-          text,
-          html,
-        });
+        return await this.transporter.sendMail(mailPayload);
       } catch (err) {
-        console.error('[EmailService] SMTP delivery error:', err.message);
+        let activeErr = err;
+        const isNetworkOrTimeout = ['ETIMEDOUT', 'ENETUNREACH', 'ECONNREFUSED', 'ESOCKET'].includes(activeErr.code);
+        const isGmail =
+          env.smtp.service?.toLowerCase() === 'gmail' ||
+          env.smtp.host?.toLowerCase() === 'smtp.gmail.com';
+
+        // Retry once via Nodemailer over port 587 STARTTLS when Gmail port 465 socket times out
+        if (isNetworkOrTimeout && isGmail && env.smtp.port !== 587) {
+          try {
+            const fallbackTransport = nodemailer.createTransport({
+              host: 'smtp.gmail.com',
+              port: 587,
+              secure: false,
+              requireTLS: true,
+              auth: {
+                user: env.smtp.user,
+                pass: env.smtp.pass,
+              },
+              ...SOCKET_TIMEOUT_CONFIG,
+            });
+            return await fallbackTransport.sendMail(mailPayload);
+          } catch (fallbackErr) {
+            console.error('[EmailService] Nodemailer SMTP 587 fallback failed:', fallbackErr.code, fallbackErr.message);
+            activeErr = fallbackErr;
+          }
+        }
+
+        console.error('[EmailService] Nodemailer SMTP delivery error:', activeErr.code || 'SMTP_ERROR', activeErr.message);
+
+        if (['ETIMEDOUT', 'ENETUNREACH', 'ECONNREFUSED', 'ESOCKET'].includes(activeErr.code)) {
+          throw ApiError.internal(
+            `Nodemailer could not reach SMTP server (${activeErr.code}). Check SMTP_HOST/SMTP_PORT, or ensure your host does not block outbound SMTP ports 465/587 (use Vercel /api/v1 or an SMTP relay on port 2525).`,
+            'EMAIL_DELIVERY_FAILED'
+          );
+        }
+
+        if (activeErr.code === 'EAUTH' || activeErr.responseCode === 535) {
+          throw ApiError.internal(
+            'Nodemailer SMTP authentication failed (535/EAUTH). Verify SMTP_USER and your Gmail App Password.',
+            'EMAIL_DELIVERY_FAILED'
+          );
+        }
+
         throw ApiError.internal(
-          'Unable to send verification email via SMTP. Check SMTP settings in backend/.env.',
+          `Nodemailer failed to send email (${activeErr.code || 'SMTP_ERROR'}): ${activeErr.message}`,
           'EMAIL_DELIVERY_FAILED'
         );
       }
@@ -64,7 +118,7 @@ class EmailService {
       return { messageId: `dev-${Date.now()}` };
     }
 
-    console.warn('[EmailService] SMTP not configured in production. Cannot send OTP email.');
+    console.warn('[EmailService] Nodemailer SMTP not configured in production. Cannot send OTP email.');
     throw ApiError.internal(
       'Email OTP service is not configured on this server (SMTP environment variables missing).',
       'EMAIL_SERVICE_NOT_CONFIGURED'

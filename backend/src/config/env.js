@@ -41,14 +41,14 @@ const env = {
     clientSecret: (process.env.GOOGLE_CLIENT_SECRET || '').replace(/^["']|["']$/g, '').trim(),
   },
 
-  // SMTP Email Configuration
+  // SMTP Email Configuration (Nodemailer)
   smtp: {
-    service: (process.env.SMTP_SERVICE || '').trim(),
-    host: (process.env.SMTP_HOST || '').trim(),
+    service: (process.env.SMTP_SERVICE || '').replace(/^["']|["']$/g, '').trim(),
+    host: (process.env.SMTP_HOST || '').replace(/^["']|["']$/g, '').trim().replace(/^smpt\.gmail\.com$/i, 'smtp.gmail.com'),
     port: Number.parseInt(process.env.SMTP_PORT || '587', 10),
     secure: process.env.SMTP_SECURE === 'true',
-    user: (process.env.SMTP_USER || '').trim(),
-    pass: (process.env.SMTP_PASS || '').trim(),
+    user: (process.env.SMTP_USER || '').replace(/^["']|["']$/g, '').trim(),
+    pass: (process.env.SMTP_PASS || '').replace(/^["']|["']$/g, '').trim(),
     from: (process.env.EMAIL_FROM || 'SkillSetu Security <no-reply@skillsetu.com>').replace(/^["']|["']$/g, '').trim(),
   },
 
