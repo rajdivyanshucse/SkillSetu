@@ -19,11 +19,11 @@ export const ProfilePreviewModal = ({
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-center gap-3.5">
               <div className="w-12 h-12 rounded-full bg-brand-600 text-white flex items-center justify-center font-bold text-base shadow-md">
-                {profile.fullName?.slice(0, 2).toUpperCase() || 'AM'}
+                {(profile.fullName || 'U').slice(0, 2).toUpperCase()}
               </div>
               <div>
                 <h3 className="text-lg font-serif font-bold text-white leading-tight">
-                  {profile.fullName || 'Arjun Mehta'}
+                  {profile.fullName || 'SkillSetu User'}
                 </h3>
                 <p className="text-xs text-brand-200 mt-0.5">
                   {careerPrefs.primaryTargetRole || 'Backend Software Engineer'}

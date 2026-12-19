@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Search, X, Layers, Compass, User, ArrowRight, Sparkles } from 'lucide-react';
 import { useRouter } from '../../router/Router';
+import { useAuth } from '../../context/AuthContext';
 import { useOnboarding } from '../onboarding/OnboardingContext';
 import { getMergedDashboardData } from '../../data/dashboardData';
 import { DashboardSidebar } from './DashboardSidebar';
@@ -14,6 +15,7 @@ export const DashboardLayout = ({
   breadcrumbItems,
 }) => {
   const { navigate } = useRouter();
+  const { user } = useAuth();
   const { data: onboardingData, calculateCompleteness } = useOnboarding();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -21,7 +23,7 @@ export const DashboardLayout = ({
   const [searchQuery, setSearchQuery] = useState('');
 
   const completeness = calculateCompleteness ? calculateCompleteness() : 92;
-  const dashboardData = getMergedDashboardData(onboardingData, completeness);
+  const dashboardData = getMergedDashboardData(onboardingData, completeness, user);
 
   // Keyboard shortcut ⌘K / Ctrl+K for search
   useEffect(() => {

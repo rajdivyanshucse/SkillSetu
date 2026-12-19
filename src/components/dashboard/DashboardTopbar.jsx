@@ -196,8 +196,12 @@ export const DashboardTopbar = ({
           align="right"
           trigger={
             <div className="flex items-center gap-2 p-1 pl-2 rounded-sm hover:bg-canvas-subtle transition-colors cursor-pointer border border-transparent hover:border-surface-border">
-              <div className="w-7 h-7 rounded-full bg-brand-600 text-white flex items-center justify-center text-xs font-bold shrink-0">
-                {userProfile.avatarInitials || 'RS'}
+              <div className="w-7 h-7 rounded-full bg-brand-600 text-white flex items-center justify-center text-xs font-bold shrink-0 overflow-hidden">
+                {userProfile.avatar ? (
+                  <img src={userProfile.avatar} alt={userProfile.fullName || 'User'} referrerPolicy="no-referrer" className="w-full h-full object-cover" />
+                ) : (
+                  userProfile.avatarInitials || 'U'
+                )}
               </div>
               <ChevronDown className="w-3.5 h-3.5 text-charcoal-400 hidden sm:block" />
             </div>
@@ -206,8 +210,13 @@ export const DashboardTopbar = ({
           <DropdownHeader>Individual Profile</DropdownHeader>
           <div className="px-3 py-2 text-xs border-b border-surface-border bg-canvas-subtle/50">
             <div className="font-semibold text-charcoal-900 truncate">
-              {userProfile.fullName || 'Rahul Sharma'}
+              {userProfile.fullName || userProfile.email || 'SkillSetu User'}
             </div>
+            {userProfile.email && (
+              <div className="text-[11px] text-charcoal-500 truncate mt-0.5">
+                {userProfile.email}
+              </div>
+            )}
             <div className="text-[11px] text-charcoal-500 truncate mt-0.5">
               Target: {userProfile.targetRole || 'Backend Engineer'}
             </div>

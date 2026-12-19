@@ -51,6 +51,10 @@ class EmailService {
    * Internal helper to dispatch email via Nodemailer SMTP or dev fallback
    */
   async _sendMail({ to, subject, text, html }) {
+    if (env.isTest) {
+      return { messageId: `test-${Date.now()}` };
+    }
+
     if (this.transporter && this.hasSmtpConfigured) {
       const mailPayload = {
         from: env.smtp.from || env.smtp.user,

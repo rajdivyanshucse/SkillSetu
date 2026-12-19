@@ -1,5 +1,6 @@
 import React from 'react';
 import { motion } from 'framer-motion';
+import { useAuth } from '../../context/AuthContext';
 import { useOnboarding } from '../../components/onboarding/OnboardingContext';
 import { getMergedDashboardData } from '../../data/dashboardData';
 import { DashboardLayout } from '../../components/dashboard/DashboardLayout';
@@ -16,10 +17,11 @@ import { IntelligenceExplainer } from '../../components/dashboard/IntelligenceEx
 import { DashboardEmptyState } from '../../components/dashboard/DashboardEmptyState';
 
 export const DashboardHomePage = () => {
+  const { user } = useAuth();
   const { data: onboardingData, calculateCompleteness } = useOnboarding();
 
   const completeness = calculateCompleteness ? calculateCompleteness() : 92;
-  const dashboardData = getMergedDashboardData(onboardingData, completeness);
+  const dashboardData = getMergedDashboardData(onboardingData, completeness, user);
 
   // If user has zero data and completeness is very low (e.g. wiped or empty), show empty state
   const isCompletelyEmpty =

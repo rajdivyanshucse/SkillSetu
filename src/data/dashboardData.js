@@ -264,18 +264,75 @@ export const defaultDashboardData = {
  * Merge onboarding context data with the mock baseline data
  * Ensures seamless dynamic behavior after onboarding or with direct URL visits.
  */
-export const getMergedDashboardData = (onboardingState, completenessScore) => {
+export const getMergedDashboardData = (onboardingState, completenessScore, authUser = null) => {
+  const authFullName =
+    authUser?.profile?.fullName?.trim() ||
+    authUser?.name?.trim() ||
+    [authUser?.firstName, authUser?.lastName].filter(Boolean).join(' ').trim() ||
+    (authUser?.email ? authUser.email.split('@')[0] : '');
+
   if (!onboardingState || !onboardingState.profile) {
-    return defaultDashboardData;
+    if (!authUser) return defaultDashboardData;
+    const fallbackName = authFullName || 'SkillSetu User';
+    const fallbackInitials =
+      fallbackName
+        .split(' ')
+        .filter(Boolean)
+        .map((w) => w[0])
+        .slice(0, 2)
+        .join('')
+        .toUpperCase() || 'U';
+    return {
+      ...defaultDashboardData,
+      profile: {
+        ...defaultDashboardData.profile,
+        fullName: fallbackName,
+        email: authUser.email || '',
+        avatar: authUser.avatar || null,
+        avatarInitials: fallbackInitials,
+        currentRole: authUser.profile?.headline || 'SkillSetu Member',
+        location: authUser.profile?.location || '',
+        degree: authUser.profile?.degree || '',
+        institution: authUser.profile?.institution || '',
+      },
+    };
   }
 
   const { profile, skills, interests, goals } = onboardingState;
 
-  const hasName = Boolean(profile.fullName && profile.fullName.trim());
-  const fullName = hasName ? profile.fullName.trim() : defaultDashboardData.profile.fullName;
-  const currentRole = profile.currentRole || defaultDashboardData.profile.currentRole;
-  const targetRole = goals?.targetRole || interests?.roles?.[0] || defaultDashboardData.profile.targetRole;
-  const location = profile.location || defaultDashboardData.profile.location;
+  const rawOnboardingName = (profile.fullName || '').trim();
+  const validOnboardingName =
+    rawOnboardingName && !(authUser && rawOnboardingName === 'Rahul Sharma')
+      ? rawOnboardingName
+      : '';
+  const fullName =
+    validOnboardingName ||
+    authFullName ||
+    (authUser ? 'SkillSetu User' : defaultDashboardData.profile.fullName);
+  const email = profile.email || authUser?.email || '';
+  const avatar = profile.avatar || authUser?.avatar || null;
+  const currentRole =
+    profile.currentRole ||
+    authUser?.profile?.headline ||
+    (authUser ? 'SkillSetu Member' : defaultDashboardData.profile.currentRole);
+  const targetRole =
+    goals?.targetRole ||
+    authUser?.profile?.targetRole ||
+    interests?.roles?.[0] ||
+    defaultDashboardData.profile.targetRole;
+  const location =
+    profile.location ||
+    authUser?.profile?.location ||
+    (authUser ? '' : defaultDashboardData.profile.location);
+  const degree =
+    profile.degree ||
+    authUser?.profile?.degree ||
+    (authUser ? '' : defaultDashboardData.profile.degree);
+  const institution =
+    profile.institution ||
+    authUser?.profile?.institution ||
+    (authUser ? '' : defaultDashboardData.profile.institution);
+  const hasName = Boolean(validOnboardingName || authFullName);
   const completeness = typeof completenessScore === 'number' ? completenessScore : (hasName ? 92 : 80);
 
   // Derive initials
@@ -360,14 +417,16 @@ export const getMergedDashboardData = (onboardingState, completenessScore) => {
     profile: {
       ...defaultDashboardData.profile,
       fullName,
+      email,
+      avatar,
       currentRole,
       targetRole,
       location,
       completeness,
       avatarInitials: initials,
-      educationLevel: profile.educationLevel || defaultDashboardData.profile.educationLevel,
-      degree: profile.degree || defaultDashboardData.profile.degree,
-      institution: profile.institution || defaultDashboardData.profile.institution,
+      educationLevel: profile.educationLevel || (authUser ? '' : defaultDashboardData.profile.educationLevel),
+      degree,
+      institution,
       statusType: profile.statusType || defaultDashboardData.profile.statusType,
     },
     kpiStats: dynamicKpis,

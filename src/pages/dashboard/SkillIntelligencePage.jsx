@@ -13,6 +13,7 @@ import {
   ChevronRight,
 } from 'lucide-react';
 import { useRouter } from '../../router/Router';
+import { useAuth } from '../../context/AuthContext';
 import { useOnboarding } from '../../components/onboarding/OnboardingContext';
 import { getMergedDashboardData } from '../../data/dashboardData';
 import { DashboardLayout } from '../../components/dashboard/DashboardLayout';
@@ -25,12 +26,13 @@ import { SkillGapRemediationGraph } from '../../components/skill-gaps/SkillGapRe
 export const SkillIntelligencePage = () => {
   const { navigate } = useRouter();
   const { addToast } = useToast();
+  const { user } = useAuth();
   const { data: onboardingData, calculateCompleteness } = useOnboarding();
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [searchQuery, setSearchQuery] = useState('');
 
   const completeness = calculateCompleteness ? calculateCompleteness() : 92;
-  const dashboardData = getMergedDashboardData(onboardingData, completeness);
+  const dashboardData = getMergedDashboardData(onboardingData, completeness, user);
 
   const allSkills = dashboardData.skills || [];
 

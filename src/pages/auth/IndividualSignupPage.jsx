@@ -122,21 +122,13 @@ export const IndividualSignupPage = () => {
         )}
 
         <div className="relative w-full min-h-[40px]">
-          {(!hasClientId || !isGsiReady) ? (
+          {(!hasClientId || !isGsiReady) && (
             <SocialAuthButton
               provider="google"
               label="Sign up with Google"
               onClick={triggerGoogleSignIn}
               disabled={isLoading || isGoogleLoading}
             />
-          ) : (
-            <div className="pointer-events-none absolute inset-0 z-0">
-              <SocialAuthButton
-                provider="google"
-                label="Sign up with Google"
-                disabled={isLoading || isGoogleLoading}
-              />
-            </div>
           )}
           <div
             ref={hiddenButtonRef}

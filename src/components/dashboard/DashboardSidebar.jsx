@@ -503,31 +503,39 @@ export const DashboardSidebar = ({
             className="w-full flex items-center justify-between p-1.5 rounded-md hover:bg-canvas-subtle border border-transparent hover:border-surface-border transition-colors cursor-pointer text-left"
           >
             <div className="flex items-center gap-2.5 truncate">
-              <div className="w-8 h-8 rounded-full bg-brand-100 border border-brand-200 text-brand-800 flex items-center justify-center font-bold text-xs shrink-0">
-                {userProfile.avatarInitials || 'RS'}
+              <div className="w-8 h-8 rounded-full bg-brand-100 border border-brand-200 text-brand-800 flex items-center justify-center font-bold text-xs shrink-0 overflow-hidden">
+                {userProfile.avatar ? (
+                  <img src={userProfile.avatar} alt={userProfile.fullName || 'User'} referrerPolicy="no-referrer" className="w-full h-full object-cover" />
+                ) : (
+                  userProfile.avatarInitials || 'U'
+                )}
               </div>
               <div className="flex flex-col truncate">
                 <span className="text-body-sm font-semibold text-charcoal-900 truncate leading-none">
-                  {userProfile.fullName || 'Rahul Sharma'}
+                  {userProfile.fullName || userProfile.email || 'SkillSetu User'}
                 </span>
                 <span className="text-[11px] text-charcoal-500 mt-1 truncate">
-                  {userProfile.currentRole || 'Student'}
+                  {userProfile.currentRole || 'SkillSetu Member'}
                 </span>
               </div>
             </div>
           </button>
         ) : (
           <div className="flex justify-center">
-            <Tooltip content={`${userProfile.fullName || 'User'} (${userProfile.currentRole || 'Student'})`} position="right">
+            <Tooltip content={`${userProfile.fullName || 'User'} (${userProfile.currentRole || 'SkillSetu Member'})`} position="right">
               <button
                 type="button"
                 onClick={() => {
                   navigate('/onboarding/review');
                   onItemClick?.();
                 }}
-                className="w-8 h-8 rounded-full bg-brand-100 border border-brand-200 text-brand-800 flex items-center justify-center font-bold text-xs cursor-pointer hover:ring-2 hover:ring-brand-400 transition-all"
+                className="w-8 h-8 rounded-full bg-brand-100 border border-brand-200 text-brand-800 flex items-center justify-center font-bold text-xs cursor-pointer hover:ring-2 hover:ring-brand-400 transition-all overflow-hidden"
               >
-                {userProfile.avatarInitials || 'RS'}
+                {userProfile.avatar ? (
+                  <img src={userProfile.avatar} alt={userProfile.fullName || 'User'} referrerPolicy="no-referrer" className="w-full h-full object-cover" />
+                ) : (
+                  userProfile.avatarInitials || 'U'
+                )}
               </button>
             </Tooltip>
           </div>

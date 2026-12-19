@@ -2,17 +2,19 @@ import React from 'react';
 import { motion } from 'framer-motion';
 import { Sparkles, ArrowRight, ShieldCheck, UserCheck, Calendar } from 'lucide-react';
 import { useRouter } from '../../router/Router';
+import { useAuth } from '../../context/AuthContext';
 import { Button } from '../ui/Button';
 import { Badge } from '../ui/Badge';
 
 export const DashboardHeader = ({
-  userName = 'Rahul',
+  userName,
   subtitle = "Here's your current career intelligence snapshot.",
   completeness = 92,
   targetRole = 'Backend Software Engineer',
   className = '',
 }) => {
   const { navigate } = useRouter();
+  const { user } = useAuth();
 
   // Greeting based on time of day
   const getGreeting = () => {
@@ -28,7 +30,13 @@ export const DashboardHeader = ({
     year: 'numeric',
   }).format(new Date());
 
-  const firstName = userName ? userName.split(' ')[0] : 'Rahul';
+  const resolvedName =
+    (userName && userName !== 'Rahul Sharma' ? userName : '') ||
+    user?.profile?.fullName ||
+    user?.name ||
+    (user?.email ? user.email.split('@')[0] : '') ||
+    'there';
+  const firstName = resolvedName.trim().split(' ')[0];
 
   return (
     <div

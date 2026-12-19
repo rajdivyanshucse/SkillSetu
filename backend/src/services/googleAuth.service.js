@@ -123,6 +123,22 @@ export const authenticateWithGoogle = async ({
       throw ApiError.forbidden('Your account has been suspended. Please contact support.', 'ACCOUNT_SUSPENDED');
     }
 
+    // Ensure INDIVIDUAL Google user has a populated IndividualProfile fullName
+    if (user.accountType === 'INDIVIDUAL' && !user.profile) {
+      await prisma.individualProfile.create({
+        data: {
+          userId: user.id,
+          fullName: name || email.split('@')[0],
+          completeness: 25,
+        },
+      });
+    } else if (user.accountType === 'INDIVIDUAL' && user.profile && !user.profile.fullName && name) {
+      await prisma.individualProfile.update({
+        where: { userId: user.id },
+        data: { fullName: name },
+      });
+    }
+
     // Update avatar if newly available & last login
     user = await prisma.user.update({
       where: { id: user.id },

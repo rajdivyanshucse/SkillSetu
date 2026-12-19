@@ -41,26 +41,30 @@ export const ProfileSummaryCard = ({
       <CardContent className="space-y-4 pt-1">
         {/* User Identity Banner */}
         <div className="flex items-start gap-3.5 p-3 rounded-lg bg-canvas-subtle/70 border border-surface-border">
-          <div className="w-12 h-12 rounded-full bg-brand-600 text-white flex items-center justify-center font-bold text-sm shrink-0 shadow-subtle">
-            {profile.avatarInitials || 'RS'}
+          <div className="w-12 h-12 rounded-full bg-brand-600 text-white flex items-center justify-center font-bold text-sm shrink-0 shadow-subtle overflow-hidden">
+            {profile.avatar ? (
+              <img src={profile.avatar} alt={profile.fullName || 'User'} referrerPolicy="no-referrer" className="w-full h-full object-cover" />
+            ) : (
+              profile.avatarInitials || 'U'
+            )}
           </div>
 
           <div className="min-w-0 flex-1 space-y-0.5">
             <h4 className="text-body-md font-bold text-charcoal-900 truncate">
-              {profile.fullName || 'Rahul Sharma'}
+              {profile.fullName || profile.email || 'SkillSetu User'}
             </h4>
             <p className="text-xs text-charcoal-600 font-medium truncate">
-              {profile.currentRole || 'Computer Science Student'}
+              {profile.currentRole || 'SkillSetu Member'}
             </p>
 
             <div className="flex items-center gap-3 text-[11px] text-charcoal-500 pt-1 flex-wrap">
               <span className="flex items-center gap-1">
                 <MapPin className="w-3 h-3 text-charcoal-400" />
-                {profile.location || 'Bengaluru, India'}
+                {profile.location || 'Location not set'}
               </span>
               <span className="flex items-center gap-1">
                 <GraduationCap className="w-3 h-3 text-charcoal-400" />
-                {profile.degree || "Bachelor's, Computer Science"}
+                {profile.degree || 'Add education details'}
               </span>
             </div>
           </div>

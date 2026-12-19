@@ -10,13 +10,36 @@ import Button from '../../components/ui/Button';
 import Badge from '../../components/ui/Badge';
 import Modal, { ConfirmDialog } from '../../components/ui/Modal';
 import { useToast } from '../../components/ui/Toast';
+import { useAuth } from '../../context/AuthContext';
 import { getStoredSettings, saveSettings } from '../../utils/settingsIntelligence';
 
 export const AccountSettingsPage = () => {
   const { addToast } = useToast();
+  const { user } = useAuth();
   const initialSettings = getStoredSettings();
 
-  const [account, setAccount] = useState(initialSettings.account);
+  const hydrateAccount = (baseAccount) => {
+    if (!user) return baseAccount;
+    const realName =
+      user.profile?.fullName ||
+      user.name ||
+      [user.firstName, user.lastName].filter(Boolean).join(' ') ||
+      (user.email ? user.email.split('@')[0] : '');
+    const isMockName = !baseAccount.fullName || baseAccount.fullName === 'Arjun Mehta';
+    const isMockEmail = !baseAccount.email || baseAccount.email === 'arjun.mehta@example.com';
+
+    return {
+      ...baseAccount,
+      fullName: isMockName ? realName : baseAccount.fullName,
+      email: isMockEmail ? (user.email || baseAccount.email) : baseAccount.email,
+      location:
+        baseAccount.location === 'Bengaluru, Karnataka, India' && user.profile?.location
+          ? user.profile.location
+          : baseAccount.location,
+    };
+  };
+
+  const [account, setAccount] = useState(() => hydrateAccount(initialSettings.account));
   const [hasChanges, setHasChanges] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
 

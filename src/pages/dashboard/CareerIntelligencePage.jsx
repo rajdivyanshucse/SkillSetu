@@ -12,6 +12,7 @@ import {
   Award,
 } from 'lucide-react';
 import { useRouter } from '../../router/Router';
+import { useAuth } from '../../context/AuthContext';
 import { useOnboarding } from '../../components/onboarding/OnboardingContext';
 import { getMergedDashboardData } from '../../data/dashboardData';
 import { DashboardLayout } from '../../components/dashboard/DashboardLayout';
@@ -24,10 +25,11 @@ import { PersonalizedPathway } from '../../components/roadmap/PersonalizedPathwa
 export const CareerIntelligencePage = () => {
   const { navigate } = useRouter();
   const { addToast } = useToast();
+  const { user } = useAuth();
   const { data: onboardingData, calculateCompleteness } = useOnboarding();
 
   const completeness = calculateCompleteness ? calculateCompleteness() : 92;
-  const dashboardData = getMergedDashboardData(onboardingData, completeness);
+  const dashboardData = getMergedDashboardData(onboardingData, completeness, user);
 
   const roles = dashboardData.careerFit.roles || [];
   const [selectedRole, setSelectedRole] = useState(roles[0] || {});

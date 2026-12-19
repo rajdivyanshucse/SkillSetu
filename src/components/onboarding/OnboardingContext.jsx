@@ -1,6 +1,52 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
+import { useAuth } from '../../context/AuthContext';
 
 const LOCAL_STORAGE_KEY = 'skillsetu_onboarding_state_v1';
+
+const getStorageKeyForUser = (authUser) =>
+  authUser?.id ? `${LOCAL_STORAGE_KEY}_${authUser.id}` : LOCAL_STORAGE_KEY;
+
+const extractAuthDisplayName = (authUser) => {
+  if (!authUser) return '';
+  return (
+    authUser.profile?.fullName?.trim() ||
+    authUser.name?.trim() ||
+    [authUser.firstName, authUser.lastName].filter(Boolean).join(' ').trim() ||
+    (authUser.email ? authUser.email.split('@')[0] : '')
+  );
+};
+
+const hydrateStateWithUser = (baseState, authUser) => {
+  if (!authUser) return baseState;
+
+  const authName = extractAuthDisplayName(authUser);
+  const existingName = (baseState.profile?.fullName || '').trim();
+  const safeName =
+    existingName && existingName !== 'Rahul Sharma' ? existingName : authName;
+
+  return {
+    ...baseState,
+    profile: {
+      ...baseState.profile,
+      fullName: safeName,
+      email: baseState.profile?.email || authUser.email || '',
+      avatar: baseState.profile?.avatar || authUser.avatar || null,
+      currentRole:
+        baseState.profile?.currentRole === defaultState.profile.currentRole && authUser.profile?.headline
+          ? authUser.profile.headline
+          : baseState.profile?.currentRole || authUser.profile?.headline || 'Member',
+      location: baseState.profile?.location || authUser.profile?.location || '',
+      educationLevel: baseState.profile?.educationLevel || authUser.profile?.educationLevel || '',
+    },
+    goals: {
+      ...baseState.goals,
+      targetRole:
+        authUser.profile?.targetRole && baseState.goals?.targetRole === defaultState.goals.targetRole
+          ? authUser.profile.targetRole
+          : baseState.goals?.targetRole || authUser.profile?.targetRole || '',
+    },
+  };
+};
 
 const defaultState = {
   profile: {
@@ -58,26 +104,43 @@ const defaultState = {
 const OnboardingContext = createContext(null);
 
 export const OnboardingProvider = ({ children }) => {
+  const { user } = useAuth();
+  const storageKey = getStorageKeyForUser(user);
+
   const [data, setData] = useState(() => {
     try {
-      const saved = localStorage.getItem(LOCAL_STORAGE_KEY);
+      const saved = localStorage.getItem(storageKey);
       if (saved) {
-        return JSON.parse(saved);
+        return hydrateStateWithUser(JSON.parse(saved), user);
       }
     } catch (e) {
       console.warn('Failed to load onboarding state from localStorage:', e);
     }
-    return defaultState;
+    return hydrateStateWithUser(defaultState, user);
   });
 
-  // Persist changes to localStorage
+  // Reload & hydrate onboarding profile whenever authenticated user changes
   useEffect(() => {
     try {
-      localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(data));
+      const saved = localStorage.getItem(storageKey);
+      if (saved) {
+        setData(hydrateStateWithUser(JSON.parse(saved), user));
+        return;
+      }
+    } catch (e) {
+      console.warn('Failed to switch user onboarding state:', e);
+    }
+    setData(hydrateStateWithUser(defaultState, user));
+  }, [storageKey, user?.id, user?.email, user?.avatar, user?.profile?.fullName]);
+
+  // Persist changes to user-scoped localStorage
+  useEffect(() => {
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(data));
     } catch (e) {
       console.warn('Failed to save onboarding state to localStorage:', e);
     }
-  }, [data]);
+  }, [data, storageKey]);
 
   // Updaters
   const updateProfile = (profileData) => {
@@ -185,9 +248,10 @@ export const OnboardingProvider = ({ children }) => {
   };
 
   const resetOnboarding = () => {
-    setData(defaultState);
+    const cleanState = hydrateStateWithUser(defaultState, user);
+    setData(cleanState);
     try {
-      localStorage.removeItem(LOCAL_STORAGE_KEY);
+      localStorage.removeItem(storageKey);
     } catch (e) {}
   };
 
