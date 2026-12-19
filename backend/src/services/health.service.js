@@ -44,12 +44,12 @@ export const getSystemHealth = async () => {
       formatted: `${Math.floor(uptimeSeconds / 3600)}h ${Math.floor((uptimeSeconds % 3600) / 60)}m ${uptimeSeconds % 60}s`,
     },
     database: {
-      provider: 'postgresql',
+      provider: dbHealth.provider || 'postgresql',
       status: dbHealth.status,
       ...(dbHealth.latencyMs !== undefined && { latencyMs: dbHealth.latencyMs }),
       ...(dbHealth.error && { message: dbHealth.error }),
       pgvector: {
-        available: true,
+        available: (dbHealth.provider || 'postgresql') === 'postgresql',
         dimension: 384,
       },
     },

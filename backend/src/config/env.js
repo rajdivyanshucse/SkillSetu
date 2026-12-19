@@ -20,7 +20,9 @@ const env = {
     .map((origin) => origin.replace(/\/+$/, '').trim())
     .filter(Boolean),
   apiPrefix: process.env.API_PREFIX || '/api/v1',
-  databaseUrl: process.env.DATABASE_URL || '',
+  databaseUrl: (process.env.DATABASE_URL || '').replace(/^["']|["']$/g, '').trim(),
+  mongodbUri: (process.env.MONGODB_URI || process.env.MONGO_URI || '').replace(/^["']|["']$/g, '').trim(),
+  mongodbDbName: (process.env.MONGODB_DB_NAME || '').replace(/^["']|["']$/g, '').trim(),
   
   // JWT & Auth Configuration
   jwt: {
@@ -101,7 +103,7 @@ if (Number.isNaN(env.port)) {
 // Production configuration integrity assertion
 if (env.isProduction) {
   const missingCritical = [];
-  if (!process.env.DATABASE_URL) missingCritical.push('DATABASE_URL');
+  if (!env.databaseUrl && !env.mongodbUri) missingCritical.push('DATABASE_URL or MONGODB_URI');
   if (!process.env.JWT_ACCESS_SECRET) missingCritical.push('JWT_ACCESS_SECRET');
   if (!process.env.JWT_REFRESH_SECRET) missingCritical.push('JWT_REFRESH_SECRET');
 

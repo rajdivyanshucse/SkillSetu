@@ -1,6 +1,12 @@
 import crypto from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
 import env from './env.js';
+import {
+  isMongoConfigured,
+  checkMongoConnection,
+  runWithMongoSync,
+  runTransactionWithMongoSync,
+} from './mongoStore.js';
 
 // Global singleton pattern for Prisma Client across ES Modules
 const prismaClientSingleton = () => {
@@ -4691,22 +4697,33 @@ const memoryStore = new MemoryStore();
  * and falls back gracefully to in-memory store when local Postgres is unreachable.
  */
 function createSmartDbClient(realClient, fallbackStore) {
-  const isVercelLoopbackDb =
-    Boolean(process.env.VERCEL) &&
-    (!env.databaseUrl || env.databaseUrl.includes('localhost') || env.databaseUrl.includes('127.0.0.1'));
-  let isPostgresAvailable = isVercelLoopbackDb ? false : null;
+  const isLoopbackPostgresUrl =
+    !env.databaseUrl ||
+    env.databaseUrl.includes('localhost') ||
+    env.databaseUrl.includes('127.0.0.1');
+  const preferMongoDirectly = Boolean(env.mongodbUri) && isLoopbackPostgresUrl;
+  const isVercelLoopbackDb = Boolean(process.env.VERCEL) && isLoopbackPostgresUrl;
+
+  let isPostgresAvailable = isVercelLoopbackDb || preferMongoDirectly ? false : null;
 
   const wrapModelMethod = (modelName, methodName) => {
     return async (...args) => {
       const invokeFallback = async () => {
-        if (fallbackStore[modelName]?.[methodName]) {
-          return fallbackStore[modelName][methodName](...args);
+        const execFallback = async () => {
+          if (fallbackStore[modelName]?.[methodName]) {
+            return fallbackStore[modelName][methodName](...args);
+          }
+          if (methodName === 'findFirst' && fallbackStore[modelName]?.findMany) {
+            const list = await fallbackStore[modelName].findMany({ ...args[0], take: 1 });
+            return list[0] || null;
+          }
+          return null;
+        };
+
+        if (isMongoConfigured()) {
+          return runWithMongoSync(fallbackStore, modelName, methodName, execFallback);
         }
-        if (methodName === 'findFirst' && fallbackStore[modelName]?.findMany) {
-          const list = await fallbackStore[modelName].findMany({ ...args[0], take: 1 });
-          return list[0] || null;
-        }
-        return null;
+        return execFallback();
       };
 
       if (isPostgresAvailable === false) {
@@ -4733,8 +4750,15 @@ function createSmartDbClient(realClient, fallbackStore) {
 
   const proxy = {
     $transaction: async (fn) => {
-      if (isPostgresAvailable === false) {
+      const runFallbackTx = () => {
+        if (isMongoConfigured()) {
+          return runTransactionWithMongoSync(fallbackStore, () => fallbackStore.$transaction(fn));
+        }
         return fallbackStore.$transaction(fn);
+      };
+
+      if (isPostgresAvailable === false) {
+        return runFallbackTx();
       }
       try {
         return await realClient.$transaction(async (tx) => {
@@ -4747,7 +4771,7 @@ function createSmartDbClient(realClient, fallbackStore) {
           err.code === 'P1001'
         ) {
           isPostgresAvailable = false;
-          return fallbackStore.$transaction(fn);
+          return runFallbackTx();
         }
         throw err;
       }
@@ -4834,10 +4858,23 @@ export const prisma = createSmartDbClient(rawPrisma, memoryStore);
  * @returns {Promise<{ status: string, latencyMs?: number, error?: string }>}
  */
 export const checkDbConnection = async () => {
+  const isLoopbackPostgresUrl =
+    !env.databaseUrl ||
+    env.databaseUrl.includes('localhost') ||
+    env.databaseUrl.includes('127.0.0.1');
+
+  if (env.mongodbUri && isLoopbackPostgresUrl) {
+    return checkMongoConnection();
+  }
+
   if (!env.databaseUrl) {
+    if (env.mongodbUri) {
+      return checkMongoConnection();
+    }
     return {
+      provider: 'postgresql',
       status: 'unconfigured',
-      message: 'DATABASE_URL is not configured in environment',
+      message: 'DATABASE_URL or MONGODB_URI is not configured in environment',
     };
   }
 
@@ -4848,11 +4885,16 @@ export const checkDbConnection = async () => {
     const latencyMs = Date.now() - start;
 
     return {
+      provider: 'postgresql',
       status: 'connected',
       latencyMs,
     };
   } catch (error) {
+    if (env.mongodbUri) {
+      return checkMongoConnection();
+    }
     return {
+      provider: 'postgresql',
       status: 'disconnected',
       error: error.message || 'Unable to establish database connection',
     };
