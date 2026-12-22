@@ -270,13 +270,6 @@ export const DataQualityDashboardPage = () => {
             >
               Executive Intelligence
             </Button>
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={() => navigate('/demo')}
-            >
-              Demo Sandbox
-            </Button>
           </div>
         </div>
 

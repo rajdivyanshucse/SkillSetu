@@ -211,39 +211,6 @@ export const LoginPage = () => {
             Create account
           </Link>
         </div>
-
-        {/* Demo Credentials Quick-Fill for Evaluators */}
-        <div className="pt-2 border-t border-surface-border space-y-2">
-          <p className="text-[11px] font-semibold text-charcoal-500 uppercase tracking-wider text-center">
-            Demo Evaluation Accounts
-          </p>
-          <div className="flex flex-col sm:flex-row gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                setEmail('alex.morgan@candidate.example.com');
-                setPassword('Password123!');
-                setErrors({});
-                if (apiError) setApiError(null);
-              }}
-              className="flex-1 py-1.5 px-2 bg-canvas-subtle hover:bg-canvas border border-surface-border rounded text-[11px] text-charcoal-700 hover:text-charcoal-900 font-medium transition-colors cursor-pointer text-center"
-            >
-              Demo Individual
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setEmail('admin@apextech.example.com');
-                setPassword('Password123!');
-                setErrors({});
-                if (apiError) setApiError(null);
-              }}
-              className="flex-1 py-1.5 px-2 bg-canvas-subtle hover:bg-canvas border border-surface-border rounded text-[11px] text-charcoal-700 hover:text-charcoal-900 font-medium transition-colors cursor-pointer text-center"
-            >
-              Demo Organization
-            </button>
-          </div>
-        </div>
       </div>
     </AuthLayout>
   );

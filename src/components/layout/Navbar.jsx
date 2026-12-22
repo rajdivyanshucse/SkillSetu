@@ -24,7 +24,6 @@ export const Navbar = () => {
 
   const navLinks = [
     { label: 'Intelligence', href: '/intelligence' },
-    { label: 'Demo Mode', href: '/demo' },
     { label: 'Features', href: '/features' },
     { label: 'How It Works', href: '/how-it-works' },
     { label: 'About', href: '/about' },

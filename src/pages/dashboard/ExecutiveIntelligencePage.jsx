@@ -192,14 +192,6 @@ export const ExecutiveIntelligencePage = () => {
               >
                 Explainable Recommendations
               </Button>
-              <Button
-                variant="primary"
-                size="sm"
-                onClick={() => navigate('/demo')}
-                rightIcon={<ArrowRight className="w-3.5 h-3.5" />}
-              >
-                Launch Demo Mode
-              </Button>
             </div>
           </div>
 

@@ -45,11 +45,10 @@ import { SkillIntelligencePage } from './pages/dashboard/SkillIntelligencePage';
 import { CareerIntelligencePage } from './pages/dashboard/CareerIntelligencePage';
 import { DashboardPlaceholderPage } from './pages/dashboard/DashboardPlaceholderPage';
 
-// Phase 30 Intelligence, Demo & Admin Pages
+// Phase 30 Intelligence & Admin Pages
 import { ExecutiveIntelligencePage } from './pages/dashboard/ExecutiveIntelligencePage';
 import { RecommendationsIntelligencePage } from './pages/dashboard/RecommendationsIntelligencePage';
 import { DataQualityDashboardPage } from './pages/admin/DataQualityDashboardPage';
-import { DemoHubPage } from './pages/demo/DemoHubPage';
 
 // Skill Gap Analysis Pages (Phase 6)
 import { SkillGapPage } from './pages/dashboard/SkillGapPage';
@@ -158,16 +157,7 @@ import OrganizationSupportPage from './pages/organization/OrganizationSupportPag
 const AppRoutes = () => {
   const { currentPath } = useRouter();
 
-  // Phase 30 Demo & Executive Intelligence Routes
-  if (currentPath === '/demo') {
-    return <DemoHubPage />;
-  }
-  if (currentPath === '/demo/individual') {
-    return <DemoHubPage initialTab="individual" />;
-  }
-  if (currentPath === '/demo/organization') {
-    return <DemoHubPage initialTab="organization" />;
-  }
+  // Phase 30 Executive Intelligence Route
   if (currentPath === '/intelligence') {
     return <ExecutiveIntelligencePage />;
   }
