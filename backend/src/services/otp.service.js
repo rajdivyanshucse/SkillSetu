@@ -78,7 +78,7 @@ class OtpService {
     const expiresAt = new Date(Date.now() + env.otp.expiresMinutes * 60 * 1000);
 
     // 4. Persist in database
-    await prisma.authOtp.create({
+    const otpRecord = await prisma.authOtp.create({
       data: {
         userId,
         email: normalizedEmail,
@@ -91,13 +91,23 @@ class OtpService {
       },
     });
 
-    // 5. Send Email via EmailService
-    if (purpose === OTP_PURPOSES.EMAIL_VERIFICATION) {
-      await emailService.sendVerificationOtpEmail({ to: normalizedEmail, otp: rawOtp });
-    } else if (purpose === OTP_PURPOSES.PASSWORD_RESET) {
-      await emailService.sendPasswordResetOtpEmail({ to: normalizedEmail, otp: rawOtp });
-    } else if (purpose === OTP_PURPOSES.LOGIN_OTP) {
-      await emailService.sendLoginOtpEmail({ to: normalizedEmail, otp: rawOtp, providerLabel });
+    // 5. Send Email via Nodemailer (EmailService); invalidate OTP if dispatch fails so cooldown isn't triggered
+    try {
+      if (purpose === OTP_PURPOSES.EMAIL_VERIFICATION) {
+        await emailService.sendVerificationOtpEmail({ to: normalizedEmail, otp: rawOtp });
+      } else if (purpose === OTP_PURPOSES.PASSWORD_RESET) {
+        await emailService.sendPasswordResetOtpEmail({ to: normalizedEmail, otp: rawOtp });
+      } else if (purpose === OTP_PURPOSES.LOGIN_OTP) {
+        await emailService.sendLoginOtpEmail({ to: normalizedEmail, otp: rawOtp, providerLabel });
+      }
+    } catch (mailError) {
+      await prisma.authOtp
+        .update({
+          where: { id: otpRecord.id },
+          data: { consumedAt: new Date() },
+        })
+        .catch(() => {});
+      throw mailError;
     }
 
     return {
