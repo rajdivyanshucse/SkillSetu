@@ -1,42 +1,98 @@
-import React, { useState } from 'react';
-import { motion } from 'framer-motion';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   Layers,
-  Sparkles,
   ArrowRight,
-  ShieldCheck,
   Search,
-  Filter,
-  TrendingUp,
+  Plus,
+  Trash2,
   AlertCircle,
-  CheckCircle2,
-  ChevronRight,
+  RefreshCw,
 } from 'lucide-react';
 import { useRouter } from '../../router/Router';
 import { useAuth } from '../../context/AuthContext';
 import { useOnboarding } from '../../components/onboarding/OnboardingContext';
 import { getMergedDashboardData } from '../../data/dashboardData';
+import api from '../../services/api';
+import { toUiProficiency } from '../../utils/individualIntelligenceAdapter';
 import { DashboardLayout } from '../../components/dashboard/DashboardLayout';
-import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from '../../components/ui/Card';
+import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
-import { Badge } from '../../components/ui/Badge';
 import { useToast } from '../../components/ui/Toast';
 import { SkillGapRemediationGraph } from '../../components/skill-gaps/SkillGapRemediationGraph';
+
+const PROFICIENCY_LEVELS = [
+  { value: 'BEGINNER', label: 'Beginner' },
+  { value: 'INTERMEDIATE', label: 'Intermediate' },
+  { value: 'ADVANCED', label: 'Advanced' },
+  { value: 'EXPERT', label: 'Expert' },
+];
 
 export const SkillIntelligencePage = () => {
   const { navigate } = useRouter();
   const { addToast } = useToast();
-  const { user } = useAuth();
+  const { user, isAuthenticated, refreshUser } = useAuth();
   const { data: onboardingData, calculateCompleteness } = useOnboarding();
+
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [searchQuery, setSearchQuery] = useState('');
+  const [liveSkills, setLiveSkills] = useState(null);
+  const [skillTelemetry, setSkillTelemetry] = useState(null);
+  const [catalogSkills, setCatalogSkills] = useState([]);
+  const [newSkillId, setNewSkillId] = useState('');
+  const [newProficiency, setNewProficiency] = useState('INTERMEDIATE');
+  const [isLoading, setIsLoading] = useState(false);
+  const [isMutating, setIsMutating] = useState(false);
+  const [loadError, setLoadError] = useState(null);
 
-  const completeness = calculateCompleteness ? calculateCompleteness() : 92;
+  const loadSkillsData = useCallback(async () => {
+    if (!isAuthenticated || user?.accountType !== 'INDIVIDUAL' || !api.getToken()) return;
+    setIsLoading(true);
+    setLoadError(null);
+    try {
+      const [userSkillsRes, intelRes, catalogRes] = await Promise.allSettled([
+        api.profile.getSkills(),
+        api.intelligence.getSkills(),
+        api.skills.list({ limit: 100 }),
+      ]);
+
+      if (userSkillsRes.status === 'fulfilled' && Array.isArray(userSkillsRes.value?.data?.skills)) {
+        setLiveSkills(
+          userSkillsRes.value.data.skills.map((us) => ({
+            userSkillId: us.id,
+            skillId: us.skillId,
+            name: us.skill?.name || 'Skill',
+            category: us.skill?.category || 'General',
+            proficiencyEnum: us.proficiency,
+            proficiency: toUiProficiency(us.proficiency),
+          }))
+        );
+      } else if (userSkillsRes.status === 'rejected') {
+        setLoadError(userSkillsRes.reason?.message || 'Unable to load skills.');
+      }
+
+      if (intelRes.status === 'fulfilled' && intelRes.value?.data) {
+        setSkillTelemetry(intelRes.value.data);
+      }
+
+      if (catalogRes.status === 'fulfilled' && Array.isArray(catalogRes.value?.data?.skills)) {
+        setCatalogSkills(catalogRes.value.data.skills);
+      }
+    } catch (err) {
+      setLoadError(err.message || 'Unable to load skill intelligence.');
+    } finally {
+      setIsLoading(false);
+    }
+  }, [isAuthenticated, user?.accountType]);
+
+  useEffect(() => {
+    loadSkillsData();
+  }, [loadSkillsData]);
+
+  const completeness = calculateCompleteness ? calculateCompleteness() : 40;
   const dashboardData = getMergedDashboardData(onboardingData, completeness, user);
 
-  const allSkills = dashboardData.skills || [];
+  const allSkills = liveSkills !== null ? liveSkills : (dashboardData.skills || []);
 
-  // Distribution calculation
   const distribution = {
     Expert: allSkills.filter((s) => s.proficiency === 'Expert').length,
     Advanced: allSkills.filter((s) => s.proficiency === 'Advanced').length,
@@ -52,9 +108,63 @@ export const SkillIntelligencePage = () => {
     return matchCategory && matchSearch;
   });
 
-  const handleExploreGaps = () => {
-    navigate('/dashboard/skill-gaps');
+  const addableCatalogSkills = catalogSkills.filter(
+    (cs) => !allSkills.some((us) => us.skillId === cs.id || us.name.toLowerCase() === cs.name.toLowerCase())
+  );
+
+  const handleAddSkill = async () => {
+    if (!newSkillId || isMutating) return;
+    setIsMutating(true);
+    try {
+      await api.profile.addSkill({ skillId: newSkillId, proficiency: newProficiency });
+      setNewSkillId('');
+      await Promise.all([loadSkillsData(), refreshUser()]);
+      addToast({ title: 'Skill Added', message: 'Skill saved to your SkillSetu profile.', type: 'success' });
+    } catch (err) {
+      addToast({ title: 'Add Skill Failed', message: err.message || 'Could not add skill.', type: 'error' });
+    } finally {
+      setIsMutating(false);
+    }
   };
+
+  const handleUpdateProficiency = async (skill, proficiencyEnum) => {
+    const targetSkillId = skill.skillId || skill.userSkillId;
+    if (!targetSkillId || isMutating) return;
+    setIsMutating(true);
+    try {
+      await api.profile.updateSkill(targetSkillId, { proficiency: proficiencyEnum });
+      await Promise.all([loadSkillsData(), refreshUser()]);
+      addToast({
+        title: 'Proficiency Updated',
+        message: `${skill.name} set to ${toUiProficiency(proficiencyEnum)}.`,
+        type: 'success',
+      });
+    } catch (err) {
+      addToast({ title: 'Update Failed', message: err.message || 'Could not update skill.', type: 'error' });
+    } finally {
+      setIsMutating(false);
+    }
+  };
+
+  const handleRemoveSkill = async (skill) => {
+    const targetSkillId = skill.skillId || skill.userSkillId;
+    if (!targetSkillId || isMutating) return;
+    setIsMutating(true);
+    try {
+      await api.profile.removeSkill(targetSkillId);
+      await Promise.all([loadSkillsData(), refreshUser()]);
+      addToast({ title: 'Skill Removed', message: `${skill.name} removed from your profile.`, type: 'info' });
+    } catch (err) {
+      addToast({ title: 'Remove Failed', message: err.message || 'Could not remove skill.', type: 'error' });
+    } finally {
+      setIsMutating(false);
+    }
+  };
+
+  const coveragePct = skillTelemetry?.coverage?.coveragePercentage ?? dashboardData.skillCoverage.overallPercentage;
+  const targetRoleName = skillTelemetry?.coverage?.targetRole?.name || dashboardData.profile?.targetRole || 'Backend Software Engineer';
+  const missingSkillNames = (skillTelemetry?.coverage?.missingSkills || []).slice(0, 3).map((s) => s.name).join(', ');
+  const topStrengthNames = (skillTelemetry?.coverage?.matchedSkills || allSkills).slice(0, 3).map((s) => s.name).join(', ');
 
   return (
     <DashboardLayout
@@ -66,6 +176,13 @@ export const SkillIntelligencePage = () => {
       ]}
     >
       <div className="space-y-6">
+        {loadError && (
+          <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 flex items-center justify-between text-xs text-amber-900">
+            <span className="flex items-center gap-2"><AlertCircle className="w-4 h-4" />{loadError}</span>
+            <Button variant="outline" size="xs" onClick={loadSkillsData} leftIcon={<RefreshCw className="w-3 h-3" />}>Retry</Button>
+          </div>
+        )}
+
         {/* Page Header */}
         <div className="bg-surface border border-surface-border rounded-xl p-5 sm:p-6 shadow-subtle flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="space-y-1.5">
@@ -86,7 +203,7 @@ export const SkillIntelligencePage = () => {
               variant="primary"
               size="md"
               rightIcon={<ArrowRight className="w-4 h-4" />}
-              onClick={handleExploreGaps}
+              onClick={() => navigate('/dashboard/skill-gaps')}
             >
               Explore Skill Gaps
             </Button>
@@ -100,33 +217,30 @@ export const SkillIntelligencePage = () => {
               Skill Coverage
             </span>
             <div className="my-2">
-              <span className="text-3xl font-extrabold text-charcoal-900">
-                {dashboardData.skillCoverage.overallPercentage}%
-              </span>
+              <span className="text-2xl font-bold text-charcoal-900">{coveragePct}%</span>
               <p className="text-xs text-charcoal-500 mt-1">
-                Target Role Alignment
+                Against {targetRoleName} benchmark
               </p>
             </div>
-            <div className="pt-2 border-t border-surface-border text-xs text-emerald-800 font-semibold flex items-center gap-1">
-              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-              <span>Calibration active</span>
+            <div className="pt-2 border-t border-surface-border text-xs text-charcoal-600">
+              {allSkills.length} active declared skills
             </div>
           </Card>
 
           <Card className="p-5 flex flex-col justify-between">
             <span className="text-[11px] font-bold uppercase tracking-wider text-charcoal-500">
-              Strongest Area
+              Strongest Category
             </span>
             <div className="my-2">
               <span className="text-2xl font-bold text-brand-800">
-                {dashboardData.skillCoverage.strongestCategory}
+                {allSkills[0]?.category || dashboardData.skillCoverage.strongestCategory || 'Engineering'}
               </span>
               <p className="text-xs text-charcoal-500 mt-1">
                 Deepest declared competency
               </p>
             </div>
             <div className="pt-2 border-t border-surface-border text-xs text-charcoal-600">
-              Languages: Java, JavaScript
+              Matched: {topStrengthNames || 'Add skills to analyze'}
             </div>
           </Card>
 
@@ -136,14 +250,14 @@ export const SkillIntelligencePage = () => {
             </span>
             <div className="my-2">
               <span className="text-2xl font-bold text-amber-800">
-                {dashboardData.skillCoverage.developmentCategory}
+                {skillTelemetry?.coverage?.missingSkills?.[0]?.category || dashboardData.skillCoverage.developmentCategory || 'Focus'}
               </span>
               <p className="text-xs text-charcoal-500 mt-1">
                 High-priority focus area
               </p>
             </div>
             <div className="pt-2 border-t border-surface-border text-xs text-amber-700 font-semibold">
-              Gaps: AWS, Docker
+              Gaps: {missingSkillNames || 'None identified'}
             </div>
           </Card>
         </div>
@@ -184,7 +298,7 @@ export const SkillIntelligencePage = () => {
             </CardContent>
 
             <div className="pt-3 mt-4 border-t border-surface-border text-[11px] text-charcoal-500">
-              Update ratings anytime from Profile Calibration.
+              Update proficiency directly in your skill inventory.
             </div>
           </Card>
 
@@ -195,11 +309,10 @@ export const SkillIntelligencePage = () => {
                 <div>
                   <CardTitle>Skill Inventory</CardTitle>
                   <CardDescription>
-                    All skills mapped into your baseline graph.
+                    Manage persisted skills and proficiency levels mapped to your profile.
                   </CardDescription>
                 </div>
 
-                {/* Filter and search */}
                 <div className="flex items-center gap-2">
                   <div className="relative">
                     <Search className="w-3.5 h-3.5 text-charcoal-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
@@ -213,6 +326,44 @@ export const SkillIntelligencePage = () => {
                   </div>
                 </div>
               </div>
+
+              {/* Add Skill Inline Bar (authenticated catalog CRUD) */}
+              {isAuthenticated && addableCatalogSkills.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2 py-3 border-b border-surface-border/60">
+                  <select
+                    value={newSkillId}
+                    onChange={(e) => setNewSkillId(e.target.value)}
+                    disabled={isMutating}
+                    className="text-xs px-2.5 py-1.5 rounded-sm bg-canvas-subtle border border-surface-border text-charcoal-800 flex-1 min-w-[160px]"
+                  >
+                    <option value="">Select skill from catalog...</option>
+                    {addableCatalogSkills.map((cs) => (
+                      <option key={cs.id} value={cs.id}>
+                        {cs.name} ({cs.category})
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    value={newProficiency}
+                    onChange={(e) => setNewProficiency(e.target.value)}
+                    disabled={isMutating}
+                    className="text-xs px-2 py-1.5 rounded-sm bg-canvas-subtle border border-surface-border text-charcoal-800"
+                  >
+                    {PROFICIENCY_LEVELS.map((p) => (
+                      <option key={p.value} value={p.value}>{p.label}</option>
+                    ))}
+                  </select>
+                  <Button
+                    variant="primary"
+                    size="xs"
+                    disabled={!newSkillId || isMutating}
+                    onClick={handleAddSkill}
+                    leftIcon={<Plus className="w-3.5 h-3.5" />}
+                  >
+                    Add Skill
+                  </Button>
+                </div>
+              )}
 
               {/* Category Pills */}
               <div className="flex flex-wrap gap-1.5 py-3">
@@ -236,33 +387,57 @@ export const SkillIntelligencePage = () => {
               </div>
 
               {/* Skills Grid */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1 max-h-80 overflow-y-auto">
-                {filteredSkills.map((s) => (
-                  <div
-                    key={s.name}
-                    className="p-3 rounded-md bg-canvas-subtle/70 border border-surface-border flex items-center justify-between"
-                  >
-                    <div>
-                      <div className="font-bold text-xs text-charcoal-900">{s.name}</div>
-                      <div className="text-[10px] text-charcoal-400">{s.category || 'General'}</div>
-                    </div>
-                    <span
-                      className={`
-                        text-[10px] px-2 py-0.5 rounded-xs font-semibold
-                        ${
-                          s.proficiency === 'Expert' || s.proficiency === 'Advanced'
-                            ? 'bg-brand-100 text-brand-900 border border-brand-200'
-                            : s.proficiency === 'Intermediate'
-                            ? 'bg-canvas-muted text-charcoal-800 border border-surface-border'
-                            : 'bg-amber-50 text-amber-800 border border-amber-200'
-                        }
-                      `}
+              {isLoading && liveSkills === null ? (
+                <div className="h-32 rounded-lg bg-canvas-subtle animate-pulse" />
+              ) : filteredSkills.length === 0 ? (
+                <div className="p-6 text-center rounded-lg bg-canvas-subtle border border-dashed border-surface-border text-xs text-charcoal-500">
+                  No skills mapped yet. Add a skill above or calibrate your profile in onboarding.
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1 max-h-80 overflow-y-auto">
+                  {filteredSkills.map((s) => (
+                    <div
+                      key={s.userSkillId || s.name}
+                      className="p-3 rounded-md bg-canvas-subtle/70 border border-surface-border flex items-center justify-between gap-2"
                     >
-                      {s.proficiency}
-                    </span>
-                  </div>
-                ))}
-              </div>
+                      <div className="min-w-0">
+                        <div className="font-bold text-xs text-charcoal-900 truncate">{s.name}</div>
+                        <div className="text-[10px] text-charcoal-400">{s.category || 'General'}</div>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {s.userSkillId ? (
+                          <>
+                            <select
+                              aria-label={`Proficiency for ${s.name}`}
+                              value={s.proficiencyEnum || 'INTERMEDIATE'}
+                              disabled={isMutating}
+                              onChange={(e) => handleUpdateProficiency(s, e.target.value)}
+                              className="text-[10px] px-1.5 py-0.5 rounded-xs bg-surface border border-surface-border text-charcoal-800 font-semibold"
+                            >
+                              {PROFICIENCY_LEVELS.map((lvl) => (
+                                <option key={lvl.value} value={lvl.value}>{lvl.label}</option>
+                              ))}
+                            </select>
+                            <button
+                              type="button"
+                              aria-label={`Remove ${s.name}`}
+                              disabled={isMutating}
+                              onClick={() => handleRemoveSkill(s)}
+                              className="p-1 text-charcoal-400 hover:text-rose-600 cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </>
+                        ) : (
+                          <span className="text-[10px] px-2 py-0.5 rounded-xs font-semibold bg-canvas-muted text-charcoal-800 border border-surface-border">
+                            {s.proficiency}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
 
             <div className="mt-4 pt-3 border-t border-surface-border flex items-center justify-between text-xs text-charcoal-500">
@@ -272,7 +447,7 @@ export const SkillIntelligencePage = () => {
                 size="xs"
                 onClick={() => navigate('/onboarding/skills')}
               >
-                Edit Skills
+                Onboarding Editor
               </Button>
             </div>
           </Card>
@@ -281,7 +456,7 @@ export const SkillIntelligencePage = () => {
         {/* Real Skill Gap Remediation & Prerequisite Graph */}
         <SkillGapRemediationGraph
           userSkills={allSkills}
-          initialTargetRole={dashboardData.profile?.targetRole || 'Backend Software Engineer'}
+          initialTargetRole={targetRoleName}
         />
       </div>
     </DashboardLayout>

@@ -139,6 +139,48 @@ export const getLearningRecommendations = async (req, res, next) => {
   }
 };
 
+export const getLearningProgress = async (req, res, next) => {
+  try {
+    const data = await learningRecommendationService.getUserLearningProgress(req.user.id);
+    return sendSuccess(res, {
+      statusCode: 200,
+      message: 'Learning progress retrieved',
+      data,
+    });
+  } catch (error) {
+    return next(error);
+  }
+};
+
+export const upsertLearningProgress = async (req, res, next) => {
+  try {
+    const record = await learningRecommendationService.upsertUserLearningProgress(req.user.id, req.body);
+    return sendSuccess(res, {
+      statusCode: 200,
+      message: 'Learning progress saved successfully',
+      data: { record },
+    });
+  } catch (error) {
+    return next(error);
+  }
+};
+
+export const deleteLearningProgress = async (req, res, next) => {
+  try {
+    const result = await learningRecommendationService.deleteUserLearningProgress(
+      req.user.id,
+      req.params.progressId
+    );
+    return sendSuccess(res, {
+      statusCode: 200,
+      message: 'Learning progress deleted successfully',
+      data: result,
+    });
+  } catch (error) {
+    return next(error);
+  }
+};
+
 export default {
   getSkillIntelligence,
   getSkillCoverage,
@@ -150,4 +192,7 @@ export default {
   getRoadmapById,
   updateRoadmapProgress,
   getLearningRecommendations,
+  getLearningProgress,
+  upsertLearningProgress,
+  deleteLearningProgress,
 };

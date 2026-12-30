@@ -33,9 +33,26 @@ export const roadmapProgressSchema = {
   body: z.object({
     milestoneId: z.string().uuid('Invalid milestone ID').optional(),
     pathId: z.string().uuid('Invalid learning path ID').optional(),
+    title: z.string().trim().min(1).max(200).optional(),
     status: z.enum(['NOT_STARTED', 'IN_PROGRESS', 'COMPLETED', 'ARCHIVED']).optional(),
     progressPct: z.number().min(0).max(100).optional(),
+    metadata: z.record(z.any()).optional(),
   }),
+};
+
+export const learningProgressUpsertSchema = {
+  body: z
+    .object({
+      pathId: z.string().uuid('Invalid learning path ID').optional().nullable(),
+      resourceId: z.string().uuid('Invalid learning resource ID').optional().nullable(),
+      moduleId: z.string().trim().min(1).max(160).optional().nullable(),
+      status: z.enum(['NOT_STARTED', 'IN_PROGRESS', 'COMPLETED', 'ARCHIVED']).optional().default('IN_PROGRESS'),
+      progressPct: z.number().min(0).max(100).optional(),
+      metadata: z.record(z.any()).optional(),
+    })
+    .refine((val) => Boolean(val.pathId || val.resourceId || val.moduleId), {
+      message: 'At least one of pathId, resourceId, or moduleId is required',
+    }),
 };
 
 export default {
@@ -43,4 +60,5 @@ export default {
   createApplicationSchema,
   updateApplicationSchema,
   roadmapProgressSchema,
+  learningProgressUpsertSchema,
 };

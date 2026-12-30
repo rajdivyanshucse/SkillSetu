@@ -357,7 +357,7 @@ export const RecommendationsIntelligencePage = () => {
               Actionable Career & Skill Recommendations
             </h1>
             <p className="text-body-sm text-charcoal-600 max-w-2xl">
-              Deterministic priority actions synthesized from skill gaps, target-role importance, market demand velocity, 
+              Deterministic priority actions synthesized from skill gaps, target-role importance, market demand velocity,
               semantic similarity, and verified learning prerequisites.
             </p>
           </div>
@@ -392,11 +392,10 @@ export const RecommendationsIntelligencePage = () => {
                 key={cat}
                 type="button"
                 onClick={() => setSelectedCategory(cat)}
-                className={`px-3 py-1.5 rounded-full text-xs font-semibold transition-all cursor-pointer ${
-                  selectedCategory === cat
-                    ? 'bg-brand-500 text-white shadow-subtle'
-                    : 'bg-canvas-subtle text-charcoal-600 hover:bg-surface-border/50'
-                }`}
+                className={`px-3 py-1.5 rounded-full text-xs font-semibold transition-all cursor-pointer ${selectedCategory === cat
+                  ? 'bg-brand-500 text-white shadow-subtle'
+                  : 'bg-canvas-subtle text-charcoal-600 hover:bg-surface-border/50'
+                  }`}
               >
                 {cat}
               </button>
@@ -432,15 +431,14 @@ export const RecommendationsIntelligencePage = () => {
               <Card
                 key={rec.id}
                 orientation="vertical"
-                className={`p-5 bg-surface space-y-4 transition-all hover:border-brand-300 ${
-                  rec.status === 'ACCEPTED'
-                    ? 'border-l-4 border-l-emerald-500 bg-emerald-50/10'
-                    : rec.status === 'COMPLETED'
+                className={`p-5 bg-surface space-y-4 transition-all hover:border-brand-300 ${rec.status === 'ACCEPTED'
+                  ? 'border-l-4 border-l-emerald-500 bg-emerald-50/10'
+                  : rec.status === 'COMPLETED'
                     ? 'border-l-4 border-l-blue-500 opacity-80'
                     : rec.status === 'DISMISSED'
-                    ? 'border-l-4 border-l-charcoal-300 opacity-60'
-                    : 'border-l-4 border-l-brand-500'
-                }`}
+                      ? 'border-l-4 border-l-charcoal-300 opacity-60'
+                      : 'border-l-4 border-l-brand-500'
+                  }`}
               >
                 <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
                   <div className="flex items-start gap-3.5">
@@ -559,7 +557,7 @@ export const RecommendationsIntelligencePage = () => {
           <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
           <div>
             <span className="font-semibold text-charcoal-900">Decision-Support Notice: </span>
-            Recommendations are decision-support signals generated from available profile, market, learning, and workforce data. 
+            Recommendations are decision-support signals generated from available profile, market, learning, and workforce data.
             All scores are computed with explainable deterministic weights without arbitrary ranking.
           </div>
         </div>
@@ -632,7 +630,7 @@ export const RecommendationsIntelligencePage = () => {
 
             <div className="p-3 bg-canvas-subtle rounded text-[11px] text-charcoal-600 border border-surface-border">
               <span className="font-semibold">Mathematical Transparency: </span>
-              Scores are calculated deterministically: Total = 0.30(Gap) + 0.20(Role) + 0.15(Market) + 0.10(Semantic) + 0.10(Velocity) + 0.10(Learning) + 0.05(Progress). 
+              Scores are calculated deterministically: Total = 0.30(Gap) + 0.20(Role) + 0.15(Market) + 0.10(Semantic) + 0.10(Velocity) + 0.10(Learning) + 0.05(Progress).
               No black-box models or unweighted randomizations are used.
             </div>
 

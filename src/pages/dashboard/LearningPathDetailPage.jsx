@@ -20,6 +20,9 @@ import {
   Play
 } from 'lucide-react';
 import { useRouter } from '../../router/Router';
+import { useAuth } from '../../context/AuthContext';
+import api from '../../services/api';
+import { useToast } from '../../components/ui/Toast';
 import DashboardLayout from '../../components/dashboard/DashboardLayout';
 import Card from '../../components/ui/Card';
 import Button from '../../components/ui/Button';
@@ -28,10 +31,12 @@ import LearningModuleList from '../../components/learning/LearningModuleList';
 import LearningDisclaimer from '../../components/learning/LearningDisclaimer';
 import LearningMethodology from '../../components/learning/LearningMethodology';
 import { initialLearningPaths, initialLearningProjects, initialValidationActivities } from '../../data/learningData';
-import { getStoredLearningState, calculatePathProgress } from '../../utils/learningIntelligence';
+import { getStoredLearningState, saveLearningState, calculatePathProgress } from '../../utils/learningIntelligence';
 
 const LearningPathDetailPage = () => {
   const { currentPath, navigate } = useRouter();
+  const { user, isAuthenticated } = useAuth();
+  const { addToast } = useToast();
   // Extract pathId from URL /dashboard/learning/path/:pathId
   const pathId = currentPath.split('/dashboard/learning/path/')[1]?.split('/')[0]?.split('?')[0] || 'path-backend-foundations';
 
@@ -40,12 +45,110 @@ const LearningPathDetailPage = () => {
   const [activeTab, setActiveTab] = useState('curriculum'); // curriculum | projects | validation | context
 
   useEffect(() => {
-    const found = initialLearningPaths.find(p => p.id === pathId) || initialLearningPaths[0];
+    const statePaths = learningState?.paths || initialLearningPaths;
+    const found = statePaths.find((p) => p.id === pathId) || initialLearningPaths.find((p) => p.id === pathId) || initialLearningPaths[0];
     setPath(found);
-  }, [pathId]);
+  }, [pathId, learningState]);
 
-  const handleStateChange = (newState) => {
-    setLearningState(newState);
+  useEffect(() => {
+    let active = true;
+    if (!isAuthenticated || user?.accountType !== 'INDIVIDUAL' || !api.getToken()) {
+      return () => {
+        active = false;
+      };
+    }
+
+    api.intelligence
+      .getLearningProgress()
+      .then((res) => {
+        if (!active || !Array.isArray(res?.data?.records)) return;
+        const progressMap = new Map();
+        res.data.records.forEach((rec) => {
+          if (rec.moduleId) progressMap.set(rec.moduleId, rec);
+        });
+        if (progressMap.size === 0) return;
+
+        setLearningState((prev) => {
+          const basePaths = prev?.paths || initialLearningPaths;
+          const updatedPaths = basePaths.map((p) => ({
+            ...p,
+            modules: (p.modules || []).map((mod) => {
+              const saved = progressMap.get(mod.id);
+              if (!saved) return mod;
+              const uiStatus =
+                saved.status === 'COMPLETED'
+                  ? 'Completed'
+                  : saved.status === 'IN_PROGRESS'
+                    ? 'In Progress'
+                    : 'Not Started';
+              return {
+                ...mod,
+                status: uiStatus,
+                progressPct: saved.progressPct ?? (uiStatus === 'Completed' ? 100 : uiStatus === 'In Progress' ? 50 : 0),
+              };
+            }),
+          }));
+          const nextState = { ...prev, paths: updatedPaths };
+          saveLearningState(nextState);
+          return nextState;
+        });
+      })
+      .catch((err) => {
+        console.warn('[LearningPathDetail] Backend progress hydration error:', err.message);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [isAuthenticated, user?.accountType]);
+
+  const handleUpdateModuleProgress = async (moduleId, newStatus, progressPct) => {
+    const updatedPaths = (learningState?.paths || initialLearningPaths).map((p) =>
+      p.id === path?.id
+        ? {
+            ...p,
+            modules: (p.modules || []).map((m) =>
+              m.id === moduleId ? { ...m, status: newStatus, progressPct } : m
+            ),
+          }
+        : p
+    );
+    const nextState = { ...learningState, paths: updatedPaths };
+    setLearningState(nextState);
+    saveLearningState(nextState);
+
+    if (isAuthenticated && user?.accountType === 'INDIVIDUAL' && api.getToken()) {
+      const apiStatus =
+        newStatus === 'Completed'
+          ? 'COMPLETED'
+          : newStatus === 'In Progress'
+            ? 'IN_PROGRESS'
+            : 'NOT_STARTED';
+      try {
+        await api.intelligence.saveLearningProgress({
+          moduleId,
+          status: apiStatus,
+          progressPct,
+          metadata: {
+            pathId: path?.id,
+            title: path?.title,
+            source: 'LEARNING_PATH_MODULE',
+          },
+        });
+        addToast({
+          title: 'Learning Progress Saved',
+          message: `Module status saved as ${newStatus} (${progressPct}%).`,
+          type: 'success',
+          duration: 2500,
+        });
+      } catch (err) {
+        addToast({
+          title: 'Progress Sync Warning',
+          message: err.message || 'Saved locally, but backend sync failed.',
+          type: 'warning',
+        });
+      }
+    }
   };
 
   if (!path) {
@@ -250,8 +353,7 @@ const LearningPathDetailPage = () => {
           <div className="space-y-6">
             <LearningModuleList
               modules={path.modules}
-              pathId={path.id}
-              onProgressUpdate={handleStateChange}
+              onUpdateModuleProgress={handleUpdateModuleProgress}
             />
           </div>
         )}

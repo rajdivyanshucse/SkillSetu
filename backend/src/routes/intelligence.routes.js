@@ -3,7 +3,7 @@ import * as intelligenceController from '../controllers/intelligence.controller.
 import { authenticate } from '../middleware/authenticate.js';
 import { requireAccountType } from '../middleware/authorize.js';
 import { validate } from '../middleware/validate.js';
-import { roadmapProgressSchema } from '../validators/application.validator.js';
+import { roadmapProgressSchema, learningProgressUpsertSchema } from '../validators/application.validator.js';
 import adaptiveRoadmapRoutes from './adaptiveRoadmap.routes.js';
 
 const router = Router();
@@ -40,5 +40,8 @@ router.patch('/roadmap/progress', validate(roadmapProgressSchema), intelligenceC
 router.use('/roadmap', adaptiveRoadmapRoutes);
 router.get('/roadmap/:roadmapId', intelligenceController.getRoadmapById);
 router.get('/learning/recommendations', intelligenceController.getLearningRecommendations);
+router.get('/learning/progress', intelligenceController.getLearningProgress);
+router.put('/learning/progress', validate(learningProgressUpsertSchema), intelligenceController.upsertLearningProgress);
+router.delete('/learning/progress/:progressId', intelligenceController.deleteLearningProgress);
 
 export default router;

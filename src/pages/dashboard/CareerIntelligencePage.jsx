@@ -1,22 +1,19 @@
-import React, { useState } from 'react';
-import { motion } from 'framer-motion';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   Compass,
-  ArrowRight,
-  ShieldCheck,
-  Sparkles,
   Info,
   CheckCircle2,
   AlertCircle,
   TrendingUp,
-  Award,
+  RefreshCw,
 } from 'lucide-react';
 import { useRouter } from '../../router/Router';
 import { useAuth } from '../../context/AuthContext';
 import { useOnboarding } from '../../components/onboarding/OnboardingContext';
 import { getMergedDashboardData } from '../../data/dashboardData';
+import api from '../../services/api';
 import { DashboardLayout } from '../../components/dashboard/DashboardLayout';
-import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from '../../components/ui/Card';
+import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import { Badge } from '../../components/ui/Badge';
 import { useToast } from '../../components/ui/Toast';
@@ -25,18 +22,113 @@ import { PersonalizedPathway } from '../../components/roadmap/PersonalizedPathwa
 export const CareerIntelligencePage = () => {
   const { navigate } = useRouter();
   const { addToast } = useToast();
-  const { user } = useAuth();
+  const { user, isAuthenticated, refreshUser } = useAuth();
   const { data: onboardingData, calculateCompleteness } = useOnboarding();
 
-  const completeness = calculateCompleteness ? calculateCompleteness() : 92;
+  const completeness = calculateCompleteness ? calculateCompleteness() : 40;
   const dashboardData = getMergedDashboardData(onboardingData, completeness, user);
 
-  const roles = dashboardData.careerFit.roles || [];
-  const [selectedRole, setSelectedRole] = useState(roles[0] || {});
+  const [careerIntel, setCareerIntel] = useState(null);
+  const [selectedRoleId, setSelectedRoleId] = useState(null);
+  const [selectedRoleFallback, setSelectedRoleFallback] = useState(dashboardData.careerFit.roles?.[0] || {});
+  const [isLoading, setIsLoading] = useState(false);
+  const [isSavingRole, setIsSavingRole] = useState(false);
+  const [loadError, setLoadError] = useState(null);
 
-  const handleExploreRoadmap = (roleTitle) => {
-    navigate('/dashboard/career-roadmap');
+  const fetchCareer = useCallback(
+    async (roleIdParam = null) => {
+      if (!isAuthenticated || user?.accountType !== 'INDIVIDUAL' || !api.getToken()) return;
+      setIsLoading(true);
+      setLoadError(null);
+      try {
+        const res = await api.intelligence.getCareer(roleIdParam);
+        if (res?.data) {
+          setCareerIntel(res.data);
+          if (res.data.targetRole?.id) {
+            setSelectedRoleId(res.data.targetRole.id);
+          }
+        }
+      } catch (err) {
+        setLoadError(err.message || 'Unable to load career intelligence.');
+      } finally {
+        setIsLoading(false);
+      }
+    },
+    [isAuthenticated, user?.accountType]
+  );
+
+  useEffect(() => {
+    fetchCareer(null);
+  }, [fetchCareer]);
+
+  const handleSelectArchetype = async (role) => {
+    if (role.id && isAuthenticated) {
+      setSelectedRoleId(role.id);
+      await fetchCareer(role.id);
+    } else {
+      setSelectedRoleFallback(role);
+    }
   };
+
+  const handleSetPrimaryTargetRole = async () => {
+    if (!selectedRoleId || isSavingRole) return;
+    setIsSavingRole(true);
+    try {
+      await api.profile.setTargetRole(selectedRoleId);
+      await Promise.all([fetchCareer(selectedRoleId), refreshUser()]);
+      addToast({
+        title: 'Target Role Updated',
+        message: `${activeRoleTitle} saved as your primary target role.`,
+        type: 'success',
+      });
+    } catch (err) {
+      addToast({
+        title: 'Update Failed',
+        message: err.message || 'Could not set primary target role.',
+        type: 'error',
+      });
+    } finally {
+      setIsSavingRole(false);
+    }
+  };
+
+  const activeTarget = careerIntel?.targetRole;
+  const activeCompatibility = careerIntel?.compatibility;
+  const activeRoleTitle =
+    activeTarget?.name || selectedRoleFallback?.title || dashboardData.careerFit.targetRole;
+  const activeCompatibilityPct =
+    activeCompatibility?.overall ?? selectedRoleFallback?.compatibility ?? 84;
+  const activeDescription =
+    activeTarget?.description ||
+    selectedRoleFallback?.description ||
+    'Calibrated capability alignment across target role prerequisites and practical experience.';
+  const activeAlignedSkills =
+    careerIntel?.keyStrengths?.length > 0
+      ? careerIntel.keyStrengths
+      : selectedRoleFallback?.alignedSkills || ['Core Foundations'];
+  const activeGapSkills =
+    careerIntel?.growthFocusAreas?.length > 0
+      ? careerIntel.growthFocusAreas
+      : selectedRoleFallback?.gapSkills || ['System Design'];
+
+  const roleCards =
+    careerIntel?.availableRoles?.length > 0
+      ? careerIntel.availableRoles.map((r) => ({
+          id: r.id,
+          title: r.name,
+          category: r.category,
+          description: r.description || `Explore competency requirements and skill compatibility for ${r.name}.`,
+          compatibility:
+            r.id === activeTarget?.id
+              ? activeCompatibilityPct
+              : undefined,
+          matchLevel: r.category || 'Canonical Role',
+        }))
+      : dashboardData.careerFit.roles || [];
+
+  const isCurrentUserTarget = Boolean(
+    activeTarget?.id && user?.profile?.targetRoleId === activeTarget.id
+  );
 
   return (
     <DashboardLayout
@@ -48,6 +140,13 @@ export const CareerIntelligencePage = () => {
       ]}
     >
       <div className="space-y-6">
+        {loadError && (
+          <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 flex items-center justify-between text-xs text-amber-900">
+            <span className="flex items-center gap-2"><AlertCircle className="w-4 h-4" />{loadError}</span>
+            <Button variant="outline" size="xs" onClick={() => fetchCareer(selectedRoleId)} leftIcon={<RefreshCw className="w-3 h-3" />}>Retry</Button>
+          </div>
+        )}
+
         {/* Page Header */}
         <div className="bg-surface border border-surface-border rounded-xl p-5 sm:p-6 shadow-subtle flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="space-y-1.5">
@@ -65,8 +164,18 @@ export const CareerIntelligencePage = () => {
 
           <div className="flex items-center gap-2">
             <Badge status="recommended" size="md">
-              Target: {dashboardData.careerFit.targetRole} ({roles[0]?.compatibility}%)
+              Target: {activeRoleTitle} ({activeCompatibilityPct}%)
             </Badge>
+            {selectedRoleId && !isCurrentUserTarget && (
+              <Button
+                variant="primary"
+                size="sm"
+                isLoading={isSavingRole}
+                onClick={handleSetPrimaryTargetRole}
+              >
+                Set as Primary Target
+              </Button>
+            )}
           </div>
         </div>
 
@@ -76,57 +185,53 @@ export const CareerIntelligencePage = () => {
             <div className="space-y-2 max-w-xl">
               <div className="flex items-center gap-2">
                 <span className="text-xs font-bold uppercase tracking-wider text-brand-800 bg-brand-100 px-2.5 py-0.5 rounded-xs">
-                  Primary Target Role
+                  {isCurrentUserTarget ? 'Primary Target Role' : 'Evaluated Archetype'}
                 </span>
                 <span className="text-xs text-charcoal-500 font-medium">
-                  Calibrated via Profile Goals
+                  {isLoading ? 'Recalculating telemetry...' : 'Calibrated via SkillSetu Engine'}
                 </span>
               </div>
 
               <h2 className="text-2xl sm:text-3xl font-extrabold text-charcoal-900">
-                {selectedRole.title || dashboardData.careerFit.targetRole}
+                {activeRoleTitle}
               </h2>
 
               <p className="text-body-sm text-charcoal-600 leading-relaxed">
-                {selectedRole.description}
+                {activeDescription}
               </p>
             </div>
 
             <div className="flex items-center gap-4 bg-surface p-4 rounded-xl border border-surface-border shadow-xs shrink-0 self-start lg:self-center">
               <div className="text-center">
                 <div className="text-4xl font-extrabold text-brand-700 tracking-tight">
-                  {selectedRole.compatibility || 84}%
+                  {activeCompatibilityPct}%
                 </div>
                 <div className="text-[11px] font-bold uppercase tracking-wider text-charcoal-500 mt-1">
-                  Profile Compatibility
+                  Compatibility
                 </div>
               </div>
-
-              <div className="h-10 w-px bg-surface-border" />
-
-              <Button
-                variant="primary"
-                size="md"
-                rightIcon={<ArrowRight className="w-4 h-4" />}
-                onClick={() => handleExploreRoadmap(selectedRole.title)}
-              >
-                View Roadmap
-              </Button>
+              {activeCompatibility && (
+                <div className="border-l border-surface-border pl-4 text-xs text-charcoal-600 space-y-1">
+                  <div>Required: <span className="font-bold text-charcoal-900">{activeCompatibility.requiredSkillFit}%</span></div>
+                  <div>Preferred: <span className="font-bold text-charcoal-900">{activeCompatibility.preferredSkillFit}%</span></div>
+                  <div>Experience: <span className="font-bold text-charcoal-900">{activeCompatibility.experienceAlignment}%</span></div>
+                </div>
+              )}
             </div>
           </div>
 
-          {/* Why This Role Fits breakdown */}
-          <div className="mt-6 pt-5 border-t border-surface-border grid grid-cols-1 md:grid-cols-2 gap-4">
+          {/* 3-Column Summary Cards inside Hero */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mt-6 pt-5 border-t border-surface-border">
             <div className="p-4 rounded-lg bg-surface border border-surface-border space-y-2">
               <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-emerald-800">
                 <CheckCircle2 className="w-4 h-4 text-emerald-600" />
                 <span>Strong Alignment Factors</span>
               </div>
               <p className="text-xs text-charcoal-600 leading-normal">
-                Your declared foundation in {selectedRole.alignedSkills ? selectedRole.alignedSkills.join(', ') : 'Java, SQL, REST APIs'} gives you strong alignment with core responsibilities.
+                Matched competencies across {activeAlignedSkills.join(', ')}.
               </p>
               <div className="flex flex-wrap gap-1.5 pt-1">
-                {(selectedRole.alignedSkills || ['Java', 'SQL', 'Spring Boot']).map((s) => (
+                {activeAlignedSkills.map((s) => (
                   <span key={s} className="text-[11px] px-2 py-0.5 rounded-xs bg-emerald-50 text-emerald-800 font-semibold border border-emerald-200">
                     ✓ {s}
                   </span>
@@ -140,10 +245,10 @@ export const CareerIntelligencePage = () => {
                 <span>Development / Expansion Areas</span>
               </div>
               <p className="text-xs text-charcoal-600 leading-normal">
-                Closing gaps in {selectedRole.gapSkills ? selectedRole.gapSkills.join(', ') : 'Cloud, System Design, Docker'} will significantly boost full stack & production readiness.
+                Closing gaps in {activeGapSkills.join(', ')} will boost production readiness.
               </p>
               <div className="flex flex-wrap gap-1.5 pt-1">
-                {(selectedRole.gapSkills || ['AWS', 'Docker', 'System Design']).map((s) => (
+                {activeGapSkills.map((s) => (
                   <span key={s} className="text-[11px] px-2 py-0.5 rounded-xs bg-amber-50 text-amber-800 font-semibold border border-amber-200">
                     ▲ {s}
                   </span>
@@ -151,12 +256,11 @@ export const CareerIntelligencePage = () => {
               </div>
             </div>
 
-            {/* Compensation Intelligence Signal */}
             <div className="p-4 rounded-lg bg-surface border border-surface-border space-y-2">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-brand-800">
                   <TrendingUp className="w-4 h-4 text-brand-600" />
-                  <span>Advertised Compensation Pattern</span>
+                  <span>Role Market Demand</span>
                 </div>
                 <button
                   type="button"
@@ -169,23 +273,23 @@ export const CareerIntelligencePage = () => {
               <div className="flex items-baseline justify-between pt-0.5">
                 <div>
                   <span className="text-[10px] text-charcoal-500 uppercase tracking-wider block">
-                    Typical Advertised Range
+                    Market Trend
                   </span>
                   <span className="text-sm font-extrabold text-charcoal-900">
-                    ₹8.0–16.0 LPA
+                    {careerIntel?.marketDemand?.trendCategory || 'Steady Growth'}
                   </span>
                 </div>
                 <div className="text-right">
                   <span className="text-[10px] text-charcoal-500 uppercase tracking-wider block">
-                    Prototype Median
+                    Demand Index
                   </span>
                   <span className="text-sm font-bold text-charcoal-700">
-                    ₹11.5 LPA
+                    {careerIntel?.marketDemand?.currentDemand ?? 'Calibrated'}
                   </span>
                 </div>
               </div>
               <p className="text-[11px] text-charcoal-500 leading-normal italic pt-1 border-t border-surface-border/60">
-                Compatibility rating reflects skill alignment and is not a prediction of individual compensation.
+                Compatibility reflects skill alignment and does not predict hiring outcomes.
               </p>
             </div>
           </div>
@@ -203,13 +307,15 @@ export const CareerIntelligencePage = () => {
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {roles.map((role) => {
-              const isSelected = selectedRole.title === role.title;
+            {roleCards.map((role) => {
+              const isSelected = activeTarget?.id
+                ? activeTarget.id === role.id
+                : activeRoleTitle === role.title;
               return (
                 <button
                   key={role.id || role.title}
                   type="button"
-                  onClick={() => setSelectedRole(role)}
+                  onClick={() => handleSelectArchetype(role)}
                   className={`
                     p-5 rounded-xl text-left border transition-all cursor-pointer flex flex-col justify-between
                     ${
@@ -224,9 +330,11 @@ export const CareerIntelligencePage = () => {
                       <h4 className="text-body-md font-bold text-charcoal-900">
                         {role.title}
                       </h4>
-                      <span className="text-body-sm font-extrabold text-brand-700">
-                        {role.compatibility}%
-                      </span>
+                      {role.compatibility !== undefined && (
+                        <span className="text-body-sm font-extrabold text-brand-700">
+                          {role.compatibility}%
+                        </span>
+                      )}
                     </div>
 
                     <p className="text-xs text-charcoal-600 leading-normal mb-4">
@@ -235,12 +343,14 @@ export const CareerIntelligencePage = () => {
                   </div>
 
                   <div className="w-full">
-                    <div className="w-full h-1.5 bg-canvas-muted rounded-full overflow-hidden mb-2">
-                      <div
-                        className="h-full bg-brand-500 rounded-full"
-                        style={{ width: `${role.compatibility}%` }}
-                      />
-                    </div>
+                    {role.compatibility !== undefined && (
+                      <div className="w-full h-1.5 bg-canvas-muted rounded-full overflow-hidden mb-2">
+                        <div
+                          className="h-full bg-brand-500 rounded-full"
+                          style={{ width: `${role.compatibility}%` }}
+                        />
+                      </div>
+                    )}
                     <div className="flex items-center justify-between text-[11px] text-charcoal-500 font-medium">
                       <span>{role.matchLevel}</span>
                       <span className="text-brand-700 font-semibold">
@@ -254,13 +364,13 @@ export const CareerIntelligencePage = () => {
           </div>
         </div>
 
-        {/* Real Personalized Career Pathway (Phase 7 Roadmap Experience) */}
+        {/* Personalized Career Pathway */}
         <PersonalizedPathway
-          targetRole={selectedRole.title || dashboardData.careerFit.targetRole}
-          compatibility={selectedRole.compatibility || 84}
-          alignedSkills={selectedRole.alignedSkills || ['Java', 'SQL', 'Spring Boot', 'REST APIs']}
-          gapSkills={selectedRole.gapSkills || ['AWS', 'Docker', 'System Design']}
-          description={selectedRole.description}
+          targetRole={activeRoleTitle}
+          compatibility={activeCompatibilityPct}
+          alignedSkills={activeAlignedSkills}
+          gapSkills={activeGapSkills}
+          description={activeDescription}
         />
 
         {/* Disclaimer Callout */}
@@ -271,7 +381,7 @@ export const CareerIntelligencePage = () => {
               Integrity Notice on Compatibility Ratings:
             </div>
             <p className="leading-relaxed text-[11px]">
-              {dashboardData.careerFit.disclaimer}
+              {careerIntel?.methodology?.disclaimer || dashboardData.careerFit.disclaimer}
             </p>
           </div>
         </div>

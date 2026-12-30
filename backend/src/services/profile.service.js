@@ -111,7 +111,7 @@ export const getProfile = async (userId) => {
  * @param {string} userId
  * @param {Object} data
  */
-export const updateProfile = async (userId, data) => {
+export const updateProfile = async (userId, data = {}) => {
   const existing = await prisma.individualProfile.findUnique({
     where: { userId },
     include: {
@@ -121,12 +121,74 @@ export const updateProfile = async (userId, data) => {
     },
   });
 
+  const editableFields = [
+    'fullName',
+    'headline',
+    'location',
+    'education',
+    'currentStatus',
+    'targetRoleId',
+    'targetIndustry',
+    'experienceSummary',
+    'careerGoals',
+  ];
+
+  const sanitizedData = {};
+  for (const field of editableFields) {
+    if (data[field] !== undefined) {
+      sanitizedData[field] = data[field];
+    }
+  }
+
+  // Protect non-empty existing fullName against accidental blank overwrites
+  if (sanitizedData.fullName !== undefined && !String(sanitizedData.fullName || '').trim()) {
+    if (existing?.fullName) {
+      delete sanitizedData.fullName;
+    } else {
+      sanitizedData.fullName = 'Individual User';
+    }
+  }
+
+  // Merge nested JSON preference maps so partial updates preserve sibling keys
+  if (data.learningPreferences !== undefined && data.learningPreferences !== null) {
+    sanitizedData.learningPreferences = {
+      ...(existing?.learningPreferences && typeof existing.learningPreferences === 'object'
+        ? existing.learningPreferences
+        : {}),
+      ...data.learningPreferences,
+    };
+  }
+
+  if (data.workPreferences !== undefined && data.workPreferences !== null) {
+    sanitizedData.workPreferences = {
+      ...(existing?.workPreferences && typeof existing.workPreferences === 'object'
+        ? existing.workPreferences
+        : {}),
+      ...data.workPreferences,
+    };
+  }
+
+  if (data.onboardingCompleted !== undefined) {
+    sanitizedData.onboardingCompleted = Boolean(data.onboardingCompleted);
+    if (sanitizedData.onboardingCompleted) {
+      sanitizedData.onboardingCompletedAt = data.onboardingCompletedAt
+        ? new Date(data.onboardingCompletedAt)
+        : existing?.onboardingCompletedAt || new Date();
+    } else if (data.onboardingCompletedAt === null) {
+      sanitizedData.onboardingCompletedAt = null;
+    }
+  } else if (existing?.onboardingCompleted) {
+    sanitizedData.onboardingCompleted = true;
+    sanitizedData.onboardingCompletedAt = existing.onboardingCompletedAt || new Date();
+  }
+
   const skillsCount = existing?.skills?.length || 0;
   const expCount = existing?.experiences?.length || 0;
   const eduCount = existing?.educations?.length || 0;
 
+  const mergedForScore = { ...(existing || {}), ...sanitizedData };
   const completeness = calculateProfileCompleteness(
-    { ...(existing || {}), ...data },
+    mergedForScore,
     skillsCount,
     expCount,
     eduCount
@@ -137,7 +199,7 @@ export const updateProfile = async (userId, data) => {
     updated = await prisma.individualProfile.update({
       where: { userId },
       data: {
-        ...data,
+        ...sanitizedData,
         completeness,
       },
       include: {
@@ -151,8 +213,8 @@ export const updateProfile = async (userId, data) => {
     updated = await prisma.individualProfile.create({
       data: {
         userId,
-        fullName: data.fullName || 'Individual User',
-        ...data,
+        fullName: sanitizedData.fullName || 'Individual User',
+        ...sanitizedData,
         completeness,
       },
       include: {

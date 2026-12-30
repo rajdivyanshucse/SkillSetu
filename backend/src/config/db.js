@@ -902,6 +902,8 @@ class MemoryStore {
         learningPreferences: data.learningPreferences || null,
         workPreferences: data.workPreferences || null,
         completeness: data.completeness || 0,
+        onboardingCompleted: Boolean(data.onboardingCompleted ?? false),
+        onboardingCompletedAt: data.onboardingCompletedAt ? new Date(data.onboardingCompletedAt) : null,
         createdAt: new Date(),
         updatedAt: new Date(),
       };
@@ -937,6 +939,9 @@ class MemoryStore {
       const updated = {
         ...existing,
         ...data,
+        ...(data.onboardingCompletedAt !== undefined && {
+          onboardingCompletedAt: data.onboardingCompletedAt ? new Date(data.onboardingCompletedAt) : null,
+        }),
         updatedAt: new Date(),
       };
       this.individualProfiles.set(targetUserId, updated);
@@ -1827,6 +1832,20 @@ class MemoryStore {
       this.growthMilestones.set(id, record);
       return record;
     },
+    findUnique: async ({ where = {} } = {}) => {
+      if (where.id && this.growthMilestones.has(where.id)) {
+        return { ...this.growthMilestones.get(where.id) };
+      }
+      return null;
+    },
+    findFirst: async ({ where = {} } = {}) => {
+      for (const m of this.growthMilestones.values()) {
+        if (where.id && m.id !== where.id) continue;
+        if (where.profileId && m.profileId !== where.profileId) continue;
+        return { ...m };
+      }
+      return null;
+    },
     findMany: async ({ where = {} } = {}) => {
       let list = Array.from(this.growthMilestones.values());
       if (where.profileId) list = list.filter((m) => m.profileId === where.profileId);
@@ -1914,6 +1933,7 @@ class MemoryStore {
         moduleId: data.moduleId || null,
         status: data.status || 'IN_PROGRESS',
         progressPct: data.progressPct ?? 0,
+        metadata: data.metadata || null,
         completedAt: data.completedAt ? new Date(data.completedAt) : null,
         createdAt: new Date(),
         updatedAt: new Date(),
@@ -2755,7 +2775,7 @@ class MemoryStore {
         if (where.id && s.id !== where.id) continue;
         if (where.refreshTokenHash && s.refreshTokenHash !== where.refreshTokenHash) continue;
         if (where.userId && s.userId !== where.userId) continue;
-        
+
         const clone = { ...s };
         if (include?.user) {
           clone.user = this._formatUser(this.users.get(s.userId));
@@ -3558,6 +3578,9 @@ class MemoryStore {
       const updated = {
         ...existing,
         ...data,
+        ...(data.onboardingCompletedAt !== undefined && {
+          onboardingCompletedAt: data.onboardingCompletedAt ? new Date(data.onboardingCompletedAt) : null,
+        }),
         updatedAt: new Date(),
       };
       this.recommendations.set(where.id, updated);
@@ -3694,6 +3717,9 @@ class MemoryStore {
       const updated = {
         ...existing,
         ...data,
+        ...(data.onboardingCompletedAt !== undefined && {
+          onboardingCompletedAt: data.onboardingCompletedAt ? new Date(data.onboardingCompletedAt) : null,
+        }),
         updatedAt: new Date(),
       };
       this.dataSources.set(existing.id, updated);
@@ -3771,6 +3797,9 @@ class MemoryStore {
       const updated = {
         ...existing,
         ...data,
+        ...(data.onboardingCompletedAt !== undefined && {
+          onboardingCompletedAt: data.onboardingCompletedAt ? new Date(data.onboardingCompletedAt) : null,
+        }),
         updatedAt: new Date(),
       };
       this.datasets.set(existing.id, updated);
@@ -3864,6 +3893,9 @@ class MemoryStore {
       const updated = {
         ...existing,
         ...data,
+        ...(data.onboardingCompletedAt !== undefined && {
+          onboardingCompletedAt: data.onboardingCompletedAt ? new Date(data.onboardingCompletedAt) : null,
+        }),
         updatedAt: new Date(),
       };
       this.datasetVersions.set(existing.id, updated);
@@ -3938,6 +3970,9 @@ class MemoryStore {
       const updated = {
         ...existing,
         ...data,
+        ...(data.onboardingCompletedAt !== undefined && {
+          onboardingCompletedAt: data.onboardingCompletedAt ? new Date(data.onboardingCompletedAt) : null,
+        }),
         updatedAt: new Date(),
       };
       this.ingestionJobRecords.set(existing.id, updated);
@@ -4021,6 +4056,9 @@ class MemoryStore {
       const updated = {
         ...existing,
         ...data,
+        ...(data.onboardingCompletedAt !== undefined && {
+          onboardingCompletedAt: data.onboardingCompletedAt ? new Date(data.onboardingCompletedAt) : null,
+        }),
         updatedAt: new Date(),
       };
       this.ingestionRecords.set(existing.id, updated);
@@ -4157,6 +4195,9 @@ class MemoryStore {
       const updated = {
         ...existing,
         ...data,
+        ...(data.onboardingCompletedAt !== undefined && {
+          onboardingCompletedAt: data.onboardingCompletedAt ? new Date(data.onboardingCompletedAt) : null,
+        }),
         updatedAt: new Date(),
       };
       this.quarantinedRecords.set(existing.id, updated);
@@ -4375,6 +4416,9 @@ class MemoryStore {
       const updated = {
         ...existing,
         ...data,
+        ...(data.onboardingCompletedAt !== undefined && {
+          onboardingCompletedAt: data.onboardingCompletedAt ? new Date(data.onboardingCompletedAt) : null,
+        }),
         updatedAt: new Date(),
       };
       this.capabilityEvidences.set(where.id, updated);

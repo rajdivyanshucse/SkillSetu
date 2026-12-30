@@ -20,10 +20,11 @@ export const OnboardingStartPage = () => {
 
   const handleCompleteLater = () => {
     addToast({
-      title: 'Calibration Progress Saved',
-      message: 'You can return anytime to complete your SkillSetu calibration.',
+      title: 'Calibration Saved',
+      message: 'You can complete your SkillSetu calibration anytime from your workspace.',
       type: 'info',
     });
+    navigate('/dashboard');
   };
 
   return (

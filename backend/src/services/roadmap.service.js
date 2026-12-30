@@ -1,7 +1,8 @@
 import prisma from '../config/db.js';
+import { ApiError } from '../utils/apiError.js';
 import { getProfile } from './profile.service.js';
 import { getSkillGaps } from './skillGap.service.js';
-import { ApiError } from '../utils/apiError.js';
+import { upsertUserLearningProgress } from './learningRecommendation.service.js';
 
 /**
  * Career Roadmap & Development Planning Service
@@ -112,25 +113,42 @@ export const getCareerRoadmap = async (userId) => {
   };
 };
 
-export const updateRoadmapProgress = async (userId, { milestoneId = null, pathId = null, status = 'IN_PROGRESS', progressPct = 0 }) => {
+export const updateRoadmapProgress = async (userId, { milestoneId = null, pathId = null, title = null, status = 'IN_PROGRESS', progressPct = 0, metadata = undefined }) => {
   const profile = await getProfile(userId);
+
+  let learningRecord = null;
+  if (pathId) {
+    learningRecord = await upsertUserLearningProgress(userId, {
+      pathId,
+      status,
+      progressPct,
+      metadata,
+    });
+  }
 
   if (milestoneId) {
     const existing = await prisma.growthMilestone.findUnique({ where: { id: milestoneId } });
-    if (existing && existing.profileId === profile.id) {
-      const updated = await prisma.growthMilestone.update({
-        where: { id: milestoneId },
-        data: { status },
-      });
-      return { success: true, milestone: updated };
+    if (!existing) {
+      throw ApiError.notFound('Milestone not found', 'MILESTONE_NOT_FOUND');
     }
+    if (existing.profileId !== profile.id) {
+      throw ApiError.forbidden('You do not have permission to update this milestone', 'FORBIDDEN');
+    }
+    const updated = await prisma.growthMilestone.update({
+      where: { id: milestoneId },
+      data: {
+        status,
+        ...(title && { title }),
+      },
+    });
+    return { success: true, milestone: updated, learningProgress: learningRecord, progressPercentage: progressPct };
   }
 
   // Record milestone if new
   const newMilestone = await prisma.growthMilestone.create({
     data: {
       profileId: profile.id,
-      title: 'Roadmap Milestone Progress Update',
+      title: title || 'Roadmap Milestone Progress Update',
       status,
     },
   });
@@ -138,6 +156,7 @@ export const updateRoadmapProgress = async (userId, { milestoneId = null, pathId
   return {
     success: true,
     milestone: newMilestone,
+    learningProgress: learningRecord,
     progressPercentage: progressPct,
   };
 };

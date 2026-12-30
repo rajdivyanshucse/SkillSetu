@@ -12,6 +12,7 @@ import { SocialAuthButton } from '../../components/auth/SocialAuthButton';
 import { useToast } from '../../components/ui/Toast';
 import { useAuth } from '../../context/AuthContext';
 import { useGoogleAuth } from '../../hooks/useGoogleAuth';
+import { resolvePostLoginRoute } from '../../utils/authRedirect';
 
 export const LoginPage = () => {
   const { navigate } = useRouter();
@@ -88,11 +89,7 @@ export const LoginPage = () => {
         type: 'success',
       });
 
-      if (data.user?.accountType === 'ORGANIZATION') {
-        navigate('/organization');
-      } else {
-        navigate('/dashboard');
-      }
+      navigate(resolvePostLoginRoute(data.user));
     } catch (err) {
       const errorMessage = err.message || 'Invalid email or password.';
       setApiError(errorMessage);

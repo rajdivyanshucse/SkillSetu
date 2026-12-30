@@ -12,21 +12,30 @@ import { useToast } from '../../components/ui/Toast';
 export const OnboardingReviewPage = () => {
   const { navigate } = useRouter();
   const { addToast } = useToast();
-  const { data, calculateCompleteness } = useOnboarding();
+  const { data, calculateCompleteness, syncToBackend } = useOnboarding();
   const completeness = calculateCompleteness();
   const [isCompleting, setIsCompleting] = useState(false);
 
-  const handleFinish = () => {
+  const handleFinish = async () => {
+    if (isCompleting) return;
     setIsCompleting(true);
-    setTimeout(() => {
-      setIsCompleting(false);
+    try {
+      await syncToBackend({ finalizeOnboarding: true });
       addToast({
         title: 'Profile Calibration Finalized',
-        message: 'Your personal capability blueprint is ready for intelligence synthesis.',
+        message: 'Your personal capability blueprint has been saved to SkillSetu.',
         type: 'success',
       });
       navigate('/onboarding/complete');
-    }, 800);
+    } catch (err) {
+      addToast({
+        title: 'Save Failed',
+        message: err.message || 'Unable to save onboarding profile. Please try again.',
+        type: 'error',
+      });
+    } finally {
+      setIsCompleting(false);
+    }
   };
 
   return (

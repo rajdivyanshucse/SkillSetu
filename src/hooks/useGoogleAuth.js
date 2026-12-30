@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useRouter } from '../router/Router';
 import { useToast } from '../components/ui/Toast';
+import { resolvePostLoginRoute } from '../utils/authRedirect';
 
 // Module-level GIS singleton tracking to guarantee initialize() is only called once per clientId
 // (prevents React StrictMode double-init warnings and stale closures across route changes).
@@ -70,13 +71,8 @@ export const useGoogleAuth = ({ accountType = 'INDIVIDUAL', buttonText = 'contin
           type: 'success',
         });
 
-        // Redirect based on user account type
-        const user = result.user;
-        if (user?.accountType === 'ORGANIZATION') {
-          navigate('/organization');
-        } else {
-          navigate('/dashboard');
-        }
+        // Redirect based on user account type and onboarding status
+        navigate(resolvePostLoginRoute(result.user, { isNewUser: Boolean(result.isNewUser) }));
       } catch (err) {
         addToast({
           title: 'Google Sign-In Failed',

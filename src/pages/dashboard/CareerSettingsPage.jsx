@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Compass, Briefcase, MapPin, Building2, Clock, Check } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { Check } from 'lucide-react';
 import SettingsLayout from '../../components/settings/SettingsLayout';
 import SettingsHeader from '../../components/settings/SettingsHeader';
 import SettingsSection from '../../components/settings/SettingsSection';
@@ -9,18 +9,78 @@ import PreferenceToggle from '../../components/settings/PreferenceToggle';
 import Input from '../../components/ui/Input';
 import { Select } from '../../components/ui/Select';
 import { useToast } from '../../components/ui/Toast';
+import { useAuth } from '../../context/AuthContext';
+import api from '../../services/api';
 import { getStoredCareerPreferences, saveCareerPreferences } from '../../utils/settingsIntelligence';
 
 export const CareerSettingsPage = () => {
   const { addToast } = useToast();
+  const { user, isAuthenticated, refreshUser } = useAuth();
   const initialPrefs = getStoredCareerPreferences();
 
   const [career, setCareer] = useState(initialPrefs);
+  const [availableRoles, setAvailableRoles] = useState([]);
+  const [selectedRoleId, setSelectedRoleId] = useState(null);
   const [hasChanges, setHasChanges] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [isLoading, setIsLoading] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    const loadProfileAndRoles = async () => {
+      if (!isAuthenticated || user?.accountType !== 'INDIVIDUAL' || !api.getToken()) return;
+      setIsLoading(true);
+      try {
+        const [profileRes, careerRes] = await Promise.allSettled([
+          api.profile.get(),
+          api.intelligence.getCareer(),
+        ]);
+        if (!active) return;
+
+        const roles =
+          careerRes.status === 'fulfilled' && Array.isArray(careerRes.value?.data?.availableRoles)
+            ? careerRes.value.data.availableRoles
+            : [];
+        setAvailableRoles(roles);
+
+        if (profileRes.status === 'fulfilled' && profileRes.value?.data?.profile) {
+          const p = profileRes.value.data.profile;
+          const wp = p.workPreferences || {};
+          const lp = p.learningPreferences || {};
+          setSelectedRoleId(p.targetRoleId || null);
+          setCareer((prev) => ({
+            ...prev,
+            primaryTargetRole: p.targetRole?.name || p.targetRole?.title || lp.targetRole || prev.primaryTargetRole,
+            careerDirection: p.careerGoals?.[0] || lp.direction || prev.careerDirection,
+            experienceLevel: wp.experienceLevel || prev.experienceLevel,
+            careerTimeline: lp.timeline || wp.careerTimeline || prev.careerTimeline,
+            workMode: wp.workStyle || wp.workMode || prev.workMode,
+            currentLocation: p.location || prev.currentLocation,
+            preferredCities: wp.preferredCities || (wp.specificLocations ? wp.specificLocations.split(',').map((s) => s.trim()).filter(Boolean) : prev.preferredCities),
+            remoteOnly: Boolean(wp.remoteOnly ?? prev.remoteOnly),
+            industries: p.targetIndustry
+              ? p.targetIndustry.split(',').map((s) => s.trim()).filter(Boolean)
+              : prev.industries,
+          }));
+        }
+      } catch (err) {
+        console.warn('[CareerSettings] Load error:', err.message);
+      } finally {
+        if (active) setIsLoading(false);
+      }
+    };
+    loadProfileAndRoles();
+    return () => {
+      active = false;
+    };
+  }, [isAuthenticated, user?.accountType]);
 
   const handleChange = (field, value) => {
     setCareer((prev) => ({ ...prev, [field]: value }));
+    if (field === 'primaryTargetRole' && availableRoles.length > 0) {
+      const matched = availableRoles.find((r) => (r.name || r.title) === value);
+      if (matched) setSelectedRoleId(matched.id);
+    }
     setHasChanges(true);
   };
 
@@ -32,18 +92,64 @@ export const CareerSettingsPage = () => {
     handleChange('industries', updated);
   };
 
-  const handleSave = () => {
+  const handleSave = async () => {
     setIsSaving(true);
-    setTimeout(() => {
+    try {
+      if (isAuthenticated && user?.accountType === 'INDIVIDUAL' && api.getToken()) {
+        const matchedRole =
+          availableRoles.find((r) => r.id === selectedRoleId) ||
+          availableRoles.find((r) => (r.name || r.title || '').toLowerCase() === String(career.primaryTargetRole || '').toLowerCase());
+
+        if (matchedRole?.id) {
+          await api.profile.setTargetRole(matchedRole.id);
+          setSelectedRoleId(matchedRole.id);
+        }
+
+        const citiesList = Array.isArray(career.preferredCities)
+          ? career.preferredCities.filter(Boolean)
+          : String(career.preferredCities || '')
+              .split(',')
+              .map((s) => s.trim())
+              .filter(Boolean);
+
+        await api.profile.update({
+          ...(career.currentLocation?.trim() && { location: career.currentLocation.trim() }),
+          ...(Array.isArray(career.industries) && { targetIndustry: career.industries.join(', ') }),
+          ...(career.careerDirection?.trim() && { careerGoals: [career.careerDirection.trim()] }),
+          learningPreferences: {
+            targetRole: career.primaryTargetRole || '',
+            timeline: career.careerTimeline || 'Exploring',
+            direction: career.careerDirection || '',
+          },
+          workPreferences: {
+            experienceLevel: career.experienceLevel || 'Mid level',
+            workStyle: career.workMode || 'Hybrid',
+            workMode: career.workMode || 'Hybrid',
+            preferredCities: citiesList,
+            specificLocations: citiesList.join(', '),
+            remoteOnly: Boolean(career.remoteOnly),
+            careerTimeline: career.careerTimeline || 'Exploring',
+          },
+        });
+        await refreshUser();
+      }
+
       saveCareerPreferences(career);
-      setIsSaving(false);
       setHasChanges(false);
       addToast({
         title: 'Career Preferences Saved',
-        message: 'Your target roles and career parameters have been updated across intelligence modules.',
+        message: 'Your target roles and career parameters have been persisted to your SkillSetu profile.',
         type: 'success',
       });
-    }, 400);
+    } catch (err) {
+      addToast({
+        title: 'Save Failed',
+        message: err.message || 'Unable to save career preferences.',
+        type: 'error',
+      });
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   const handleCancel = () => {
@@ -76,15 +182,20 @@ export const CareerSettingsPage = () => {
               <Select
                 value={career.primaryTargetRole}
                 onChange={(e) => handleChange('primaryTargetRole', e.target.value)}
-                options={[
-                  'Backend Software Engineer',
-                  'Full Stack Developer',
-                  'Cloud Platform Engineer',
-                  'DevOps & Infrastructure Engineer',
-                  'Data Platform Engineer',
-                  'AI & Machine Learning Engineer',
-                  'System Architect',
-                ]}
+                disabled={isLoading}
+                options={
+                  availableRoles.length > 0
+                    ? Array.from(new Set([career.primaryTargetRole, ...availableRoles.map((r) => r.name || r.title)].filter(Boolean)))
+                    : [
+                        'Backend Software Engineer',
+                        'Full Stack Developer',
+                        'Cloud Platform Engineer',
+                        'DevOps & Infrastructure Engineer',
+                        'Data Platform Engineer',
+                        'AI & Machine Learning Engineer',
+                        'System Architect',
+                      ]
+                }
               />
             </div>
 

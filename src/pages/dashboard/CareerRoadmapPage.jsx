@@ -1,7 +1,8 @@
-import React, { useState, useEffect } from 'react';
-import { motion } from 'framer-motion';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useRouter } from '../../router/Router';
+import { useAuth } from '../../context/AuthContext';
 import { useOnboarding } from '../../components/onboarding/OnboardingContext';
+import api from '../../services/api';
 import {
   defaultRoadmapStages,
   projectRecommendations,
@@ -27,16 +28,56 @@ import { SkillGapDetail } from '../../components/skill-gaps/SkillGapDetail';
 
 export const CareerRoadmapPage = () => {
   const { navigate } = useRouter();
-  const { data: onboardingData, calculateCompleteness } = useOnboarding();
+  const { user, isAuthenticated } = useAuth();
+  const { data: onboardingData } = useOnboarding();
 
   const defaultRole =
+    user?.profile?.targetRole?.name ||
     onboardingData?.goals?.targetRole ||
     onboardingData?.interests?.roles?.[0] ||
     'Backend Software Engineer';
 
   const [targetRole, setTargetRole] = useState(defaultRole);
+  const [roleOptions, setRoleOptions] = useState([]);
   const [storedProgress, setStoredProgress] = useState(() => getStoredRoadmapProgress());
   const [selectedSkillForDrawer, setSelectedSkillForDrawer] = useState(null);
+
+  // Hydrate roadmap activity completion from persisted LearningProgress records on backend
+  const hydrateRoadmapFromBackend = useCallback(async () => {
+    if (!isAuthenticated || user?.accountType !== 'INDIVIDUAL' || !api.getToken()) return;
+    try {
+      const [progressRes, careerRes] = await Promise.allSettled([
+        api.intelligence.getLearningProgress(),
+        api.intelligence.getCareer(),
+      ]);
+
+      if (careerRes.status === 'fulfilled' && Array.isArray(careerRes.value?.data?.availableRoles)) {
+        setRoleOptions(careerRes.value.data.availableRoles);
+      }
+
+      if (progressRes.status === 'fulfilled' && Array.isArray(progressRes.value?.data?.records)) {
+        const backendProgress = {};
+        progressRes.value.data.records.forEach((rec) => {
+          if (rec.moduleId) {
+            backendProgress[rec.moduleId] = rec.status === 'COMPLETED' || Number(rec.progressPct) >= 100;
+          }
+        });
+        if (Object.keys(backendProgress).length > 0) {
+          setStoredProgress((prev) => {
+            const merged = { ...prev, ...backendProgress };
+            saveRoadmapProgress(merged);
+            return merged;
+          });
+        }
+      }
+    } catch (err) {
+      console.warn('[CareerRoadmap] Backend progress hydration error:', err.message);
+    }
+  }, [isAuthenticated, user?.accountType]);
+
+  useEffect(() => {
+    hydrateRoadmapFromBackend();
+  }, [hydrateRoadmapFromBackend]);
 
   // Recalculate metrics whenever storedProgress or defaultRoadmapStages changes
   const { stages, overallRoadmapProgress, currentFocusSkill } = calculateRoadmapMetrics(
@@ -51,15 +92,32 @@ export const CareerRoadmapPage = () => {
     if (currentFocusSkill && !activePlanSkill) {
       setActivePlanSkill(currentFocusSkill);
     }
-  }, [currentFocusSkill]);
+  }, [currentFocusSkill, activePlanSkill]);
 
-  const handleToggleActivity = (activityId, isCompleted) => {
+  const handleToggleActivity = async (activityId, isCompleted) => {
     const nextState = {
       ...storedProgress,
       [activityId]: isCompleted,
     };
     setStoredProgress(nextState);
     saveRoadmapProgress(nextState);
+
+    if (isAuthenticated && user?.accountType === 'INDIVIDUAL' && api.getToken()) {
+      try {
+        await api.intelligence.saveLearningProgress({
+          moduleId: activityId,
+          status: isCompleted ? 'COMPLETED' : 'NOT_STARTED',
+          progressPct: isCompleted ? 100 : 0,
+          metadata: {
+            targetRole,
+            source: 'CAREER_ROADMAP_ACTIVITY',
+          },
+        });
+        api.adaptiveRoadmaps.syncLegacy({ progressMap: nextState }).catch(() => {});
+      } catch (err) {
+        console.warn('[CareerRoadmap] Failed to persist activity progress:', err.message);
+      }
+    }
   };
 
   const handleSelectSkill = (skill) => {
@@ -79,11 +137,10 @@ export const CareerRoadmapPage = () => {
     navigate(`/dashboard/career-roadmap/${stageId}`);
   };
 
-  const availableRoles = [
-    'Backend Software Engineer',
-    'Software Engineer',
-    'Full Stack Developer',
-  ];
+  const availableRoles =
+    roleOptions.length > 0
+      ? roleOptions.map((r) => r.name || r.title).filter(Boolean)
+      : ['Backend Software Engineer', 'Software Engineer', 'Full Stack Developer'];
 
   // Upcoming skills from stage 03 & 04
   const upcomingSkills = stages

@@ -6,6 +6,7 @@ import { AuthHeader } from '../../components/auth/AuthHeader';
 import { Button } from '../../components/ui/Button';
 import { useToast } from '../../components/ui/Toast';
 import { useAuth } from '../../context/AuthContext';
+import { resolvePostLoginRoute } from '../../utils/authRedirect';
 
 export const VerifyEmailPage = () => {
   const { navigate, currentSearch } = useRouter();
@@ -171,11 +172,7 @@ export const VerifyEmailPage = () => {
           type: 'success',
         });
 
-        if (res.user?.accountType === 'ORGANIZATION') {
-          navigate('/organization');
-        } else {
-          navigate('/dashboard');
-        }
+        navigate(resolvePostLoginRoute(res.user, { isNewUser: Boolean(res.isNewUser) }));
         return;
       }
 

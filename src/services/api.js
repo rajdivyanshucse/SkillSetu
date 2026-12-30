@@ -168,6 +168,9 @@ class ApiClient {
     getRoadmap: () => this.request('/intelligence/roadmap'),
     updateRoadmapProgress: (data) => this.request('/intelligence/roadmap/progress', { method: 'PATCH', body: JSON.stringify(data) }),
     getLearningRecommendations: () => this.request('/intelligence/learning/recommendations'),
+    getLearningProgress: () => this.request('/intelligence/learning/progress'),
+    saveLearningProgress: (data) => this.request('/intelligence/learning/progress', { method: 'PUT', body: JSON.stringify(data) }),
+    deleteLearningProgress: (progressId) => this.request(`/intelligence/learning/progress/${progressId}`, { method: 'DELETE' }),
 
     // Demand Intelligence (Phase 25)
     getDemandSkills: (params = {}) => {
@@ -244,6 +247,10 @@ class ApiClient {
 
   // Skills APIs (Phase 24 & Phase 25)
   skills = {
+    list: (params = {}) => {
+      const q = new URLSearchParams(params).toString();
+      return this.request(`/skills${q ? `?${q}` : ''}`);
+    },
     semanticSearch: (query, limit = 10) => {
       const q = new URLSearchParams({ q: query, limit: String(limit) }).toString();
       return this.request(`/skills/semantic-search?${q}`);

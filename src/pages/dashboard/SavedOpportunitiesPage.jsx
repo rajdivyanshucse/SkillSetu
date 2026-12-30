@@ -1,33 +1,73 @@
-import React, { useState } from 'react';
-import { Bookmark, ArrowLeft, Search, RotateCcw } from 'lucide-react';
+import React, { useState, useEffect, useCallback } from 'react';
+import { Search, AlertCircle, RefreshCw } from 'lucide-react';
 import { DashboardLayout } from '../../components/dashboard/DashboardLayout';
 import { Button } from '../../components/ui/Button';
 import { useRouter } from '../../router/Router';
+import { useAuth } from '../../context/AuthContext';
 import { OpportunityCard } from '../../components/opportunities/OpportunityCard';
 import { OpportunityEmptyState } from '../../components/opportunities/OpportunityEmptyState';
+import api from '../../services/api';
+import { adaptBackendOpportunity } from '../../utils/opportunityAdapter';
 import {
   opportunitiesData,
   getStoredSavedOpportunities,
-  saveStoredSavedOpportunities,
   filterOpportunities,
   sortOpportunities,
 } from '../../data/opportunityData';
 
 export const SavedOpportunitiesPage = () => {
   const { navigate } = useRouter();
+  const { user, isAuthenticated } = useAuth();
+
+  const [savedItems, setSavedItems] = useState([]);
   const [savedIds, setSavedIds] = useState(() => getStoredSavedOpportunities());
   const [searchQuery, setSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState('recommended');
+  const [isLoading, setIsLoading] = useState(false);
+  const [loadError, setLoadError] = useState(null);
 
-  const handleToggleSave = (nextSavedState, updatedList) => {
-    setSavedIds(updatedList);
+  const loadSaved = useCallback(async () => {
+    if (!isAuthenticated || user?.accountType !== 'INDIVIDUAL' || !api.getToken()) {
+      const localIds = getStoredSavedOpportunities();
+      setSavedIds(localIds);
+      setSavedItems(opportunitiesData.filter((job) => localIds.includes(job.id)));
+      return;
+    }
+
+    setIsLoading(true);
+    setLoadError(null);
+    try {
+      const res = await api.opportunities.getSaved();
+      const rows = Array.isArray(res?.data?.savedOpportunities) ? res.data.savedOpportunities : [];
+      const adapted = rows
+        .map((row) => adaptBackendOpportunity(row.opportunity || row))
+        .filter(Boolean);
+      setSavedItems(adapted);
+      setSavedIds(adapted.map((item) => item.id));
+    } catch (err) {
+      setLoadError(err.message || 'Unable to load saved opportunities.');
+    } finally {
+      setIsLoading(false);
+    }
+  }, [isAuthenticated, user?.accountType]);
+
+  useEffect(() => {
+    loadSaved();
+  }, [loadSaved]);
+
+  const handleToggleSave = (nextSavedState, updatedList, toggledId) => {
+    if (!nextSavedState && toggledId) {
+      setSavedIds((prev) => prev.filter((id) => id !== toggledId));
+      setSavedItems((prev) => prev.filter((item) => item.id !== toggledId));
+      return;
+    }
+    if (Array.isArray(updatedList)) {
+      setSavedIds(updatedList);
+      setSavedItems(opportunitiesData.filter((job) => updatedList.includes(job.id)));
+    }
   };
 
-  // Get saved opportunities
-  const savedOpportunities = opportunitiesData.filter((job) => savedIds.includes(job.id));
-
-  // Filter & sort
-  const filteredSaved = filterOpportunities(savedOpportunities, { searchQuery });
+  const filteredSaved = filterOpportunities(savedItems, { searchQuery });
   const sortedSaved = sortOpportunities(filteredSaved, sortBy);
 
   const sortOptions = [
@@ -47,6 +87,13 @@ export const SavedOpportunitiesPage = () => {
       ]}
     >
       <div className="space-y-6">
+        {loadError && (
+          <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 flex items-center justify-between text-xs text-amber-900">
+            <span className="flex items-center gap-2"><AlertCircle className="w-4 h-4" />{loadError}</span>
+            <Button variant="outline" size="xs" onClick={loadSaved} leftIcon={<RefreshCw className="w-3 h-3" />}>Retry</Button>
+          </div>
+        )}
+
         {/* Header */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
@@ -68,11 +115,16 @@ export const SavedOpportunitiesPage = () => {
         </div>
 
         {/* Content */}
-        {savedOpportunities.length === 0 ? (
+        {isLoading ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {[1, 2, 3].map((i) => (
+              <div key={i} className="h-48 rounded-xl bg-surface border border-surface-border animate-pulse" />
+            ))}
+          </div>
+        ) : savedItems.length === 0 ? (
           <OpportunityEmptyState type="saved" />
         ) : (
           <div className="space-y-4">
-            {/* Search & Sort Bar */}
             <div className="bg-surface border border-surface-border rounded-xl p-4 shadow-subtle flex flex-col sm:flex-row items-center justify-between gap-3">
               <div className="relative w-full sm:max-w-md">
                 <Search className="w-4 h-4 text-charcoal-400 absolute left-3 top-3 pointer-events-none" />
@@ -101,18 +153,18 @@ export const SavedOpportunitiesPage = () => {
               </div>
             </div>
 
-            {/* List / Grid */}
             {sortedSaved.length === 0 ? (
-              <div className="p-8 text-center text-xs text-charcoal-500 bg-surface border border-surface-border rounded-xl">
-                No saved opportunities matched "{searchQuery}".
-              </div>
+              <OpportunityEmptyState
+                type="filtered"
+                onReset={() => setSearchQuery('')}
+              />
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                 {sortedSaved.map((job) => (
                   <OpportunityCard
                     key={job.id}
                     opportunity={job}
-                    isSaved={true}
+                    isSaved={savedIds.includes(job.id)}
                     onToggleSave={handleToggleSave}
                   />
                 ))}

@@ -1,5 +1,6 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { useAuth } from '../../context/AuthContext';
+import api from '../../services/api';
 
 const LOCAL_STORAGE_KEY = 'skillsetu_onboarding_state_v1';
 
@@ -16,77 +17,31 @@ const extractAuthDisplayName = (authUser) => {
   );
 };
 
-const hydrateStateWithUser = (baseState, authUser) => {
-  if (!authUser) return baseState;
-
-  const authName = extractAuthDisplayName(authUser);
-  const existingName = (baseState.profile?.fullName || '').trim();
-  const safeName =
-    existingName && existingName !== 'Rahul Sharma' ? existingName : authName;
-
-  return {
-    ...baseState,
-    profile: {
-      ...baseState.profile,
-      fullName: safeName,
-      email: baseState.profile?.email || authUser.email || '',
-      avatar: baseState.profile?.avatar || authUser.avatar || null,
-      currentRole:
-        baseState.profile?.currentRole === defaultState.profile.currentRole && authUser.profile?.headline
-          ? authUser.profile.headline
-          : baseState.profile?.currentRole || authUser.profile?.headline || 'Member',
-      location: baseState.profile?.location || authUser.profile?.location || '',
-      educationLevel: baseState.profile?.educationLevel || authUser.profile?.educationLevel || '',
-    },
-    goals: {
-      ...baseState.goals,
-      targetRole:
-        authUser.profile?.targetRole && baseState.goals?.targetRole === defaultState.goals.targetRole
-          ? authUser.profile.targetRole
-          : baseState.goals?.targetRole || authUser.profile?.targetRole || '',
-    },
-  };
-};
-
-const defaultState = {
+const createEmptyState = () => ({
   profile: {
     fullName: '',
     currentRole: 'Software Engineer',
     educationLevel: "Bachelor's",
-    degree: 'Computer Science',
+    degree: '',
     institution: '',
-    graduationYear: '2026',
-    yearsOfExperience: '2-3 years',
+    graduationYear: '',
+    yearsOfExperience: '1-2 years',
     currentCompany: '',
     location: '',
-    statusType: 'professional', // 'student' | 'professional'
+    statusType: 'professional',
   },
-  skills: [
-    { name: 'JavaScript', category: 'Programming', proficiency: 'Advanced' },
-    { name: 'React', category: 'Web Development', proficiency: 'Intermediate' },
-    { name: 'SQL', category: 'Databases', proficiency: 'Intermediate' },
-  ],
-  experience: [
-    {
-      id: 'exp-1',
-      role: 'Junior Frontend Developer',
-      organization: 'TechCorp Solutions',
-      startDate: '2024-01',
-      endDate: '',
-      isPresent: true,
-      description: 'Building responsive web interfaces and reusable UI component libraries.',
-      type: 'work',
-    }
-  ],
+  skills: [],
+  experience: [],
   interests: {
-    roles: ['Frontend Engineer', 'Full Stack Developer'],
-    industries: ['Technology', 'Fintech'],
+    roles: [],
+    industries: [],
   },
   goals: {
     primaryGoal: 'Get a better role',
-    targetRole: 'Senior Full Stack Engineer',
+    targetRole: '',
+    targetRoleId: null,
     learningTimeline: '6 months',
-    learningPreferences: ['Projects', 'Practice / coding', 'Documentation'],
+    learningPreferences: ['Projects & Real Code'],
     additionalNotes: '',
   },
   resume: null,
@@ -96,16 +51,166 @@ const defaultState = {
     workStyle: 'Hybrid',
     opportunityTypes: ['Full-time'],
     experienceLevel: 'Mid level',
-    salaryMin: '90000',
-    salaryMax: '130000',
+    salaryMin: '',
+    salaryMax: '',
   },
+  onboardingCompleted: false,
+});
+
+const toUiProficiency = (enumVal) => {
+  const map = {
+    BEGINNER: 'Beginner',
+    INTERMEDIATE: 'Intermediate',
+    ADVANCED: 'Advanced',
+    EXPERT: 'Expert',
+  };
+  return map[String(enumVal || '').toUpperCase()] || 'Intermediate';
+};
+
+const toBackendProficiency = (uiVal) => {
+  const map = {
+    BEGINNER: 'BEGINNER',
+    INTERMEDIATE: 'INTERMEDIATE',
+    ADVANCED: 'ADVANCED',
+    EXPERT: 'EXPERT',
+  };
+  return map[String(uiVal || '').toUpperCase()] || 'INTERMEDIATE';
+};
+
+const mapProfileToOnboardingState = (backendProfile, authUser, fallbackState) => {
+  const base = fallbackState || createEmptyState();
+  const wp = backendProfile?.workPreferences || {};
+  const lp = backendProfile?.learningPreferences || {};
+  const authName = extractAuthDisplayName(authUser);
+
+  const mappedSkills = Array.isArray(backendProfile?.skills) && backendProfile.skills.length > 0
+    ? backendProfile.skills.map((us) => ({
+        userSkillId: us.id,
+        skillId: us.skillId,
+        name: us.skill?.name || us.name || 'Skill',
+        category: us.skill?.category || 'General',
+        proficiency: toUiProficiency(us.proficiency),
+      }))
+    : base.skills;
+
+  // Include any uncatalogued custom skills persisted in workPreferences
+  const customSkills = Array.isArray(wp.customSkills) ? wp.customSkills : [];
+  const mergedSkills = [...mappedSkills];
+  customSkills.forEach((cs) => {
+    if (cs?.name && !mergedSkills.some((m) => m.name.toLowerCase() === cs.name.toLowerCase())) {
+      mergedSkills.push(cs);
+    }
+  });
+
+  const mappedExperience =
+    Array.isArray(backendProfile?.experiences) && backendProfile.experiences.length > 0
+      ? backendProfile.experiences.map((exp) => ({
+          id: exp.id,
+          backendId: exp.id,
+          role: exp.roleTitle,
+          organization: exp.company,
+          startDate: exp.startDate ? String(exp.startDate).slice(0, 7) : '',
+          endDate: exp.endDate ? String(exp.endDate).slice(0, 7) : '',
+          isPresent: Boolean(exp.isCurrent),
+          description: exp.description || '',
+          type: exp.employmentType === 'INTERNSHIP' ? 'internship' : 'work',
+        }))
+      : base.experience;
+
+  const firstEdu = Array.isArray(backendProfile?.educations) ? backendProfile.educations[0] : null;
+  const roleTitle = backendProfile?.targetRole?.name || backendProfile?.targetRole?.title || lp.targetRole || base.goals.targetRole || '';
+
+  return {
+    ...base,
+    profile: {
+      ...base.profile,
+      fullName: backendProfile?.fullName?.trim() || authName || base.profile.fullName || '',
+      email: authUser?.email || base.profile.email || '',
+      avatar: authUser?.avatar || base.profile.avatar || null,
+      currentRole: backendProfile?.headline || backendProfile?.currentStatus || base.profile.currentRole,
+      educationLevel: backendProfile?.education || firstEdu?.degree || base.profile.educationLevel,
+      degree: wp.degree || firstEdu?.fieldOfStudy || base.profile.degree || '',
+      institution: wp.institution || firstEdu?.institution || base.profile.institution || '',
+      graduationYear: wp.graduationYear || base.profile.graduationYear || '',
+      yearsOfExperience: wp.yearsOfExperience || base.profile.yearsOfExperience || '1-2 years',
+      currentCompany: wp.currentCompany || backendProfile?.experiences?.[0]?.company || base.profile.currentCompany || '',
+      location: backendProfile?.location || base.profile.location || '',
+      statusType:
+        wp.statusType ||
+        (backendProfile?.currentStatus === 'Student' ? 'student' : base.profile.statusType || 'professional'),
+    },
+    skills: mergedSkills,
+    experience: mappedExperience,
+    interests: {
+      roles:
+        Array.isArray(wp.roleInterests) && wp.roleInterests.length > 0
+          ? wp.roleInterests
+          : roleTitle
+            ? [roleTitle]
+            : base.interests.roles,
+      industries:
+        backendProfile?.targetIndustry
+          ? backendProfile.targetIndustry.split(',').map((s) => s.trim()).filter(Boolean)
+          : base.interests.industries,
+    },
+    goals: {
+      ...base.goals,
+      primaryGoal: backendProfile?.careerGoals?.[0] || base.goals.primaryGoal,
+      targetRole: roleTitle,
+      targetRoleId: backendProfile?.targetRoleId || base.goals.targetRoleId || null,
+      learningTimeline: lp.timeline || base.goals.learningTimeline,
+      learningPreferences: Array.isArray(lp.modalities) && lp.modalities.length > 0 ? lp.modalities : base.goals.learningPreferences,
+      additionalNotes: backendProfile?.experienceSummary || lp.notes || base.goals.additionalNotes || '',
+    },
+    resume: wp.resumeMeta || base.resume || null,
+    preferences: {
+      ...base.preferences,
+      locationPreference: wp.locationPreference || base.preferences.locationPreference,
+      specificLocations: wp.specificLocations || base.preferences.specificLocations,
+      workStyle: wp.workStyle || base.preferences.workStyle,
+      opportunityTypes:
+        Array.isArray(wp.opportunityTypes) && wp.opportunityTypes.length > 0
+          ? wp.opportunityTypes
+          : base.preferences.opportunityTypes,
+      experienceLevel: wp.experienceLevel || base.preferences.experienceLevel,
+      salaryMin: wp.salaryMin !== undefined ? String(wp.salaryMin) : base.preferences.salaryMin,
+      salaryMax: wp.salaryMax !== undefined ? String(wp.salaryMax) : base.preferences.salaryMax,
+    },
+    onboardingCompleted: Boolean(backendProfile?.onboardingCompleted),
+  };
+};
+
+const hydrateStateWithUser = (baseState, authUser) => {
+  if (!authUser) return baseState;
+  const authName = extractAuthDisplayName(authUser);
+  const existingName = (baseState.profile?.fullName || '').trim();
+  const safeName = existingName && existingName !== 'Rahul Sharma' ? existingName : authName;
+
+  return {
+    ...baseState,
+    profile: {
+      ...baseState.profile,
+      fullName: safeName,
+      email: baseState.profile?.email || authUser.email || '',
+      avatar: baseState.profile?.avatar || authUser.avatar || null,
+    },
+    onboardingCompleted:
+      Boolean(authUser.profile?.onboardingCompleted) || Boolean(baseState.onboardingCompleted),
+  };
 };
 
 const OnboardingContext = createContext(null);
 
 export const OnboardingProvider = ({ children }) => {
-  const { user } = useAuth();
+  const { user, isAuthenticated, refreshUser } = useAuth();
   const storageKey = getStorageKeyForUser(user);
+  const syncInFlightRef = useRef(false);
+
+  const [isLoading, setIsLoading] = useState(false);
+  const [isSyncing, setIsSyncing] = useState(false);
+  const [syncError, setSyncError] = useState(null);
+  const [availableRoles, setAvailableRoles] = useState([]);
+  const [availableSkills, setAvailableSkills] = useState([]);
 
   const [data, setData] = useState(() => {
     try {
@@ -116,24 +221,60 @@ export const OnboardingProvider = ({ children }) => {
     } catch (e) {
       console.warn('Failed to load onboarding state from localStorage:', e);
     }
-    return hydrateStateWithUser(defaultState, user);
+    return hydrateStateWithUser(createEmptyState(), user);
   });
 
-  // Reload & hydrate onboarding profile whenever authenticated user changes
+  // Hydrate from backend whenever an individual user authenticates
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem(storageKey);
-      if (saved) {
-        setData(hydrateStateWithUser(JSON.parse(saved), user));
-        return;
-      }
-    } catch (e) {
-      console.warn('Failed to switch user onboarding state:', e);
-    }
-    setData(hydrateStateWithUser(defaultState, user));
-  }, [storageKey, user?.id, user?.email, user?.avatar, user?.profile?.fullName]);
+    let active = true;
 
-  // Persist changes to user-scoped localStorage
+    const loadLocal = () => {
+      try {
+        const saved = localStorage.getItem(storageKey);
+        if (saved) return hydrateStateWithUser(JSON.parse(saved), user);
+      } catch {
+        // ignore storage errors
+      }
+      return hydrateStateWithUser(createEmptyState(), user);
+    };
+
+    const localBaseline = loadLocal();
+    setData(localBaseline);
+
+    if (!isAuthenticated || !user?.id || user.accountType !== 'INDIVIDUAL') {
+      return () => {
+        active = false;
+      };
+    }
+
+    setIsLoading(true);
+    Promise.allSettled([
+      api.profile.get(),
+      api.skills.list({ limit: 100 }),
+      api.intelligence.getCareer(),
+    ])
+      .then(([profileRes, skillsRes, careerRes]) => {
+        if (!active) return;
+        if (skillsRes.status === 'fulfilled' && Array.isArray(skillsRes.value?.data?.skills)) {
+          setAvailableSkills(skillsRes.value.data.skills);
+        }
+        if (careerRes.status === 'fulfilled' && Array.isArray(careerRes.value?.data?.availableRoles)) {
+          setAvailableRoles(careerRes.value.data.availableRoles);
+        }
+        if (profileRes.status === 'fulfilled' && profileRes.value?.data?.profile) {
+          setData((prev) => mapProfileToOnboardingState(profileRes.value.data.profile, user, prev));
+        }
+      })
+      .finally(() => {
+        if (active) setIsLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [storageKey, isAuthenticated, user?.id, user?.accountType]);
+
+  // Keep user-scoped draft in localStorage as temporary step cache while editing
   useEffect(() => {
     try {
       localStorage.setItem(storageKey, JSON.stringify(data));
@@ -142,7 +283,6 @@ export const OnboardingProvider = ({ children }) => {
     }
   }, [data, storageKey]);
 
-  // Updaters
   const updateProfile = (profileData) => {
     setData((prev) => ({
       ...prev,
@@ -231,7 +371,223 @@ export const OnboardingProvider = ({ children }) => {
     }));
   };
 
-  // Calculate frontend profile completeness percentage (out of 100)
+  const syncToBackend = useCallback(
+    async ({ finalizeOnboarding = false } = {}) => {
+      if (!isAuthenticated || !user?.id || user.accountType !== 'INDIVIDUAL') {
+        return { skipped: true };
+      }
+      if (syncInFlightRef.current) {
+        return { inFlight: true };
+      }
+
+      syncInFlightRef.current = true;
+      setIsSyncing(true);
+      setSyncError(null);
+
+      try {
+        // Resolve catalog roles and skills if not yet loaded
+        let rolesList = availableRoles;
+        let catalogSkills = availableSkills;
+        if (!rolesList.length || !catalogSkills.length) {
+          const [skillsRes, careerRes] = await Promise.allSettled([
+            api.skills.list({ limit: 100 }),
+            api.intelligence.getCareer(),
+          ]);
+          if (skillsRes.status === 'fulfilled' && Array.isArray(skillsRes.value?.data?.skills)) {
+            catalogSkills = skillsRes.value.data.skills;
+            setAvailableSkills(catalogSkills);
+          }
+          if (careerRes.status === 'fulfilled' && Array.isArray(careerRes.value?.data?.availableRoles)) {
+            rolesList = careerRes.value.data.availableRoles;
+            setAvailableRoles(rolesList);
+          }
+        }
+
+        // 1. Match target role ID from goals.targetRole or interests.roles[0]
+        const targetRoleName = (data.goals?.targetRole || data.interests?.roles?.[0] || '').trim().toLowerCase();
+        let matchedRoleId = data.goals?.targetRoleId || null;
+        if (!matchedRoleId && targetRoleName && rolesList.length > 0) {
+          const exact = rolesList.find((r) => (r.name || r.title || '').toLowerCase() === targetRoleName);
+          const partial =
+            exact ||
+            rolesList.find(
+              (r) => {
+                const rTitle = (r.name || r.title || '').toLowerCase();
+                return rTitle && (rTitle.includes(targetRoleName) || targetRoleName.includes(rTitle));
+              }
+            );
+          matchedRoleId = partial?.id || rolesList[0]?.id || null;
+        }
+
+        if (matchedRoleId) {
+          await api.profile.setTargetRole(matchedRoleId);
+        }
+
+        // 2. Partition skills into catalog-backed UserSkill rows vs custom labels
+        const uncataloguedSkills = [];
+        const existingSkillsRes = await api.profile.getSkills();
+        const currentUserSkills = existingSkillsRes?.data?.skills || [];
+        const desiredCatalogIds = new Set();
+
+        for (const item of data.skills || []) {
+          const itemNameLower = String(item.name || '').trim().toLowerCase();
+          if (!itemNameLower) continue;
+
+          const matchedCatalog =
+            (item.skillId && catalogSkills.find((c) => c.id === item.skillId)) ||
+            catalogSkills.find((c) => c.name.toLowerCase() === itemNameLower);
+
+          if (!matchedCatalog) {
+            uncataloguedSkills.push(item);
+            continue;
+          }
+
+          desiredCatalogIds.add(matchedCatalog.id);
+          const existingUserSkill = currentUserSkills.find((us) => us.skillId === matchedCatalog.id);
+          const backendProf = toBackendProficiency(item.proficiency);
+
+          if (existingUserSkill) {
+            if (existingUserSkill.proficiency !== backendProf) {
+              await api.profile.updateSkill(matchedCatalog.id, { proficiency: backendProf });
+            }
+          } else {
+            await api.profile.addSkill({ skillId: matchedCatalog.id, proficiency: backendProf });
+          }
+        }
+
+        for (const existingUs of currentUserSkills) {
+          if (!desiredCatalogIds.has(existingUs.skillId)) {
+            await api.profile.removeSkill(existingUs.skillId);
+          }
+        }
+
+        // 3. Persist new experience entries without duplicating already-saved records
+        const currentProfileRes = await api.profile.get();
+        const existingExperiences = currentProfileRes?.data?.profile?.experiences || [];
+        const existingEducations = currentProfileRes?.data?.profile?.educations || [];
+
+        const updatedExperienceList = [];
+        for (const exp of data.experience || []) {
+          if (exp.backendId && existingExperiences.some((e) => e.id === exp.backendId)) {
+            updatedExperienceList.push(exp);
+            continue;
+          }
+          const alreadyExists = existingExperiences.find(
+            (e) =>
+              e.company.toLowerCase() === String(exp.organization || '').trim().toLowerCase() &&
+              e.roleTitle.toLowerCase() === String(exp.role || '').trim().toLowerCase()
+          );
+          if (alreadyExists) {
+            updatedExperienceList.push({ ...exp, backendId: alreadyExists.id });
+            continue;
+          }
+
+          const startIso = exp.startDate
+            ? new Date(exp.startDate.length === 7 ? `${exp.startDate}-01` : exp.startDate).toISOString()
+            : new Date().toISOString();
+          const endIso =
+            !exp.isPresent && exp.endDate
+              ? new Date(exp.endDate.length === 7 ? `${exp.endDate}-01` : exp.endDate).toISOString()
+              : null;
+
+          const createdExpRes = await api.profile.addExperience({
+            company: exp.organization || 'Organization',
+            roleTitle: exp.role || 'Contributor',
+            employmentType: exp.type === 'internship' ? 'INTERNSHIP' : 'FULL_TIME',
+            location: data.profile?.location || undefined,
+            startDate: startIso,
+            endDate: endIso,
+            isCurrent: Boolean(exp.isPresent),
+            description: exp.description || undefined,
+          });
+          const createdId = createdExpRes?.data?.experience?.id;
+          updatedExperienceList.push({ ...exp, backendId: createdId || exp.id });
+        }
+
+        // 4. Persist education entry if provided and not already present
+        if (data.profile?.institution?.trim() || data.profile?.degree?.trim()) {
+          const instName = data.profile.institution?.trim() || 'Institution';
+          const degName = data.profile.educationLevel || "Bachelor's";
+          const fieldName = data.profile.degree?.trim() || 'General Studies';
+          const hasEdu = existingEducations.some(
+            (e) =>
+              e.institution.toLowerCase() === instName.toLowerCase() &&
+              e.degree.toLowerCase() === degName.toLowerCase()
+          );
+          if (!hasEdu) {
+            await api.profile.addEducation({
+              institution: instName,
+              degree: degName,
+              fieldOfStudy: fieldName,
+              startDate: new Date().toISOString(),
+              isCurrent: data.profile?.statusType === 'student',
+            });
+          }
+        }
+
+        // 5. Persist core profile fields & structured preferences cleanly
+        const careerGoalsList = [data.goals?.primaryGoal].filter(Boolean);
+        const targetIndustries = (data.interests?.industries || []).join(', ');
+
+        const updatePayload = {
+          ...(data.profile?.fullName?.trim() && { fullName: data.profile.fullName.trim() }),
+          headline: data.profile?.currentRole || undefined,
+          location: data.profile?.location?.trim() || undefined,
+          education: data.profile?.educationLevel || undefined,
+          currentStatus: data.profile?.statusType === 'student' ? 'Student' : 'Active Professional',
+          ...(targetIndustries && { targetIndustry: targetIndustries }),
+          ...(data.goals?.additionalNotes?.trim() && { experienceSummary: data.goals.additionalNotes.trim() }),
+          careerGoals: careerGoalsList,
+          learningPreferences: {
+            targetRole: data.goals?.targetRole || '',
+            timeline: data.goals?.learningTimeline || '6 months',
+            modalities: data.goals?.learningPreferences || [],
+            notes: data.goals?.additionalNotes || '',
+          },
+          workPreferences: {
+            locationPreference: data.preferences?.locationPreference || 'Any location',
+            specificLocations: data.preferences?.specificLocations || '',
+            workStyle: data.preferences?.workStyle || 'Hybrid',
+            opportunityTypes: data.preferences?.opportunityTypes || ['Full-time'],
+            experienceLevel: data.preferences?.experienceLevel || 'Mid level',
+            salaryMin: data.preferences?.salaryMin || '',
+            salaryMax: data.preferences?.salaryMax || '',
+            degree: data.profile?.degree || '',
+            institution: data.profile?.institution || '',
+            graduationYear: data.profile?.graduationYear || '',
+            yearsOfExperience: data.profile?.yearsOfExperience || '',
+            currentCompany: data.profile?.currentCompany || '',
+            statusType: data.profile?.statusType || 'professional',
+            roleInterests: data.interests?.roles || [],
+            customSkills: uncataloguedSkills,
+            resumeMeta: data.resume || null,
+          },
+          ...(finalizeOnboarding && { onboardingCompleted: true }),
+        };
+
+        const profileUpdateRes = await api.profile.update(updatePayload);
+        const savedProfile = profileUpdateRes?.data?.profile;
+
+        setData((prev) => {
+          const next = savedProfile
+            ? mapProfileToOnboardingState(savedProfile, user, { ...prev, experience: updatedExperienceList })
+            : { ...prev, experience: updatedExperienceList, onboardingCompleted: finalizeOnboarding || prev.onboardingCompleted };
+          return next;
+        });
+
+        await refreshUser();
+        return { success: true, profile: savedProfile };
+      } catch (err) {
+        setSyncError(err.message || 'Failed to save onboarding profile');
+        throw err;
+      } finally {
+        syncInFlightRef.current = false;
+        setIsSyncing(false);
+      }
+    },
+    [availableRoles, availableSkills, data, isAuthenticated, refreshUser, user]
+  );
+
   const calculateCompleteness = () => {
     let score = 0;
     if (data.profile.fullName) score += 15;
@@ -248,17 +604,24 @@ export const OnboardingProvider = ({ children }) => {
   };
 
   const resetOnboarding = () => {
-    const cleanState = hydrateStateWithUser(defaultState, user);
+    const cleanState = hydrateStateWithUser(createEmptyState(), user);
     setData(cleanState);
     try {
       localStorage.removeItem(storageKey);
-    } catch (e) {}
+    } catch {
+      // ignore
+    }
   };
 
   return (
     <OnboardingContext.Provider
       value={{
         data,
+        isLoading,
+        isSyncing,
+        syncError,
+        availableRoles,
+        availableSkills,
         updateProfile,
         addSkill,
         removeSkill,
@@ -271,6 +634,7 @@ export const OnboardingProvider = ({ children }) => {
         setResume,
         updatePreferences,
         calculateCompleteness,
+        syncToBackend,
         resetOnboarding,
       }}
     >

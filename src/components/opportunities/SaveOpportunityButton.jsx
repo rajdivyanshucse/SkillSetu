@@ -1,6 +1,8 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Bookmark } from 'lucide-react';
 import { useToast } from '../ui/Toast';
+import api from '../../services/api';
+import { UUID_REGEX } from '../../utils/opportunityAdapter';
 import {
   getStoredSavedOpportunities,
   saveStoredSavedOpportunities,
@@ -15,9 +17,47 @@ export const SaveOpportunityButton = ({
   className = '',
 }) => {
   const { addToast } = useToast();
+  const [isBusy, setIsBusy] = useState(false);
 
-  const handleToggle = (e) => {
+  const handleToggle = async (e) => {
     e.stopPropagation();
+    if (isBusy) return;
+
+    const isBackendOpp = Boolean(api.getToken() && UUID_REGEX.test(String(jobId || '')));
+    if (isBackendOpp) {
+      setIsBusy(true);
+      try {
+        if (isSaved) {
+          await api.opportunities.unsave(jobId);
+          addToast({
+            title: 'Opportunity Removed',
+            message: 'Removed from your saved opportunities list.',
+            type: 'info',
+            duration: 2500,
+          });
+          if (onToggle) onToggle(false, null, jobId);
+        } else {
+          await api.opportunities.save(jobId);
+          addToast({
+            title: 'Opportunity Saved',
+            message: 'Saved to your tracked opportunities list.',
+            type: 'success',
+            duration: 2500,
+          });
+          if (onToggle) onToggle(true, null, jobId);
+        }
+      } catch (err) {
+        addToast({
+          title: 'Save Action Failed',
+          message: err.message || 'Unable to update saved opportunity.',
+          type: 'error',
+        });
+      } finally {
+        setIsBusy(false);
+      }
+      return;
+    }
+
     const savedIds = getStoredSavedOpportunities();
     let updated;
     let nextSavedState;
@@ -44,7 +84,7 @@ export const SaveOpportunityButton = ({
 
     saveStoredSavedOpportunities(updated);
     if (onToggle) {
-      onToggle(nextSavedState, updated);
+      onToggle(nextSavedState, updated, jobId);
     }
   };
 
@@ -54,6 +94,7 @@ export const SaveOpportunityButton = ({
     <button
       type="button"
       onClick={handleToggle}
+      disabled={isBusy}
       aria-label={isSaved ? 'Remove from saved opportunities' : 'Save opportunity'}
       title={isSaved ? 'Saved opportunity' : 'Save opportunity'}
       className={`
@@ -75,7 +116,7 @@ export const SaveOpportunityButton = ({
         `}
       />
       {showLabel && (
-        <span className="font-semibold text-xs select-none">
+        <span className="text-xs font-semibold">
           {isSaved ? 'Saved' : 'Save'}
         </span>
       )}

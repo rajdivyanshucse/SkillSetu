@@ -13,6 +13,8 @@ export const createProfileSchema = {
     careerGoals: z.array(z.string().trim()).optional(),
     learningPreferences: z.record(z.any()).optional(),
     workPreferences: z.record(z.any()).optional(),
+    onboardingCompleted: z.boolean().optional(),
+    onboardingCompletedAt: z.string().datetime().optional().nullable(),
   }),
 };
 
@@ -29,6 +31,8 @@ export const updateProfileSchema = {
     careerGoals: z.array(z.string().trim()).optional(),
     learningPreferences: z.record(z.any()).optional(),
     workPreferences: z.record(z.any()).optional(),
+    onboardingCompleted: z.boolean().optional(),
+    onboardingCompletedAt: z.string().datetime().optional().nullable(),
   }),
 };
 

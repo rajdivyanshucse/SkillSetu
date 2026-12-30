@@ -142,6 +142,8 @@ model IndividualProfile {
   learningPreferences Json?
   workPreferences   Json?
   completeness      Int       @default(0)
+  onboardingCompleted   Boolean   @default(false)
+  onboardingCompletedAt DateTime?
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
 
@@ -775,8 +777,10 @@ model LearningProgress {
   userId      String       @db.Uuid
   pathId      String?      @db.Uuid
   resourceId  String?      @db.Uuid
+  moduleId    String?
   status      GrowthStatus @default(IN_PROGRESS)
   progressPct Int          @default(0)
+  metadata    Json?
   completedAt DateTime?
   createdAt   DateTime     @default(now())
   updatedAt   DateTime     @updatedAt

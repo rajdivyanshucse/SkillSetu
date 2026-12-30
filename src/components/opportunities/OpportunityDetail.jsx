@@ -1,7 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   ArrowLeft,
-  Building2,
   MapPin,
   Briefcase,
   Clock,
@@ -9,24 +8,27 @@ import {
   CheckCircle2,
   AlertCircle,
   TrendingUp,
-  Bookmark,
   Send,
   ArrowRight,
-  ShieldCheck,
-  BookOpen,
 } from 'lucide-react';
 import { useRouter } from '../../router/Router';
-import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '../ui/Card';
+import { useAuth } from '../../context/AuthContext';
+import { Card } from '../ui/Card';
 import { Button } from '../ui/Button';
-import { Badge } from '../ui/Badge';
 import { useToast } from '../ui/Toast';
 import { SaveOpportunityButton } from './SaveOpportunityButton';
 import { OpportunityMatchBreakdown } from './OpportunityMatchBreakdown';
 import { RelatedOpportunityCard } from './RelatedOpportunityCard';
+import api from '../../services/api';
+import {
+  UUID_REGEX,
+  adaptBackendOpportunity,
+  adaptBackendApplication,
+  toApiApplicationStatus,
+} from '../../utils/opportunityAdapter';
 import {
   opportunitiesData,
   getStoredSavedOpportunities,
-  saveStoredSavedOpportunities,
   getStoredApplicationStatuses,
   saveStoredApplicationStatuses,
 } from '../../data/opportunityData';
@@ -34,23 +36,146 @@ import {
 export const OpportunityDetail = ({ opportunityId }) => {
   const { navigate } = useRouter();
   const { addToast } = useToast();
+  const { user, isAuthenticated } = useAuth();
+
+  const [liveOpportunity, setLiveOpportunity] = useState(null);
+  const [relatedLiveOpportunities, setRelatedLiveOpportunities] = useState([]);
+  const [isLoading, setIsLoading] = useState(false);
+  const [isApplying, setIsApplying] = useState(false);
 
   const [savedIds, setSavedIds] = useState(() => getStoredSavedOpportunities());
   const [appStatuses, setAppStatuses] = useState(() => getStoredApplicationStatuses());
-  const [showTrackModal, setShowTrackModal] = useState(false);
+
+  const loadDetail = useCallback(async () => {
+    const isBackendId =
+      isAuthenticated &&
+      user?.accountType === 'INDIVIDUAL' &&
+      api.getToken() &&
+      UUID_REGEX.test(String(opportunityId || ''));
+
+    if (!isBackendId) return;
+
+    setIsLoading(true);
+    try {
+      const [oppRes, compatRes, savedRes, appsRes, listRes] = await Promise.allSettled([
+        api.opportunities.getById(opportunityId),
+        api.opportunities.getCompatibility(opportunityId),
+        api.opportunities.getSaved(),
+        api.applications.list(),
+        api.opportunities.list({ limit: 10 }),
+      ]);
+
+      if (oppRes.status === 'fulfilled' && oppRes.value?.data?.opportunity) {
+        const compat = compatRes.status === 'fulfilled' ? compatRes.value.data : null;
+        setLiveOpportunity(adaptBackendOpportunity(oppRes.value.data.opportunity, compat));
+      }
+
+      if (savedRes.status === 'fulfilled' && Array.isArray(savedRes.value?.data?.savedOpportunities)) {
+        setSavedIds(
+          savedRes.value.data.savedOpportunities.map((s) => s.opportunityId || s.opportunity?.id || s.id)
+        );
+      }
+
+      if (appsRes.status === 'fulfilled' && Array.isArray(appsRes.value?.data?.applications)) {
+        const statusMap = {};
+        appsRes.value.data.applications.forEach((app) => {
+          const adapted = adaptBackendApplication(app);
+          if (adapted) {
+            statusMap[app.opportunityId] = {
+              applicationId: adapted.applicationId,
+              ...adapted.applicationData,
+            };
+          }
+        });
+        setAppStatuses(statusMap);
+      }
+
+      if (listRes.status === 'fulfilled' && Array.isArray(listRes.value?.data?.opportunities)) {
+        setRelatedLiveOpportunities(
+          listRes.value.data.opportunities
+            .filter((o) => o.id !== opportunityId)
+            .slice(0, 3)
+            .map((o) => adaptBackendOpportunity(o))
+        );
+      }
+    } catch (err) {
+      console.warn('[OpportunityDetail] Backend load error:', err.message);
+    } finally {
+      setIsLoading(false);
+    }
+  }, [isAuthenticated, opportunityId, user?.accountType]);
+
+  useEffect(() => {
+    loadDetail();
+  }, [loadDetail]);
 
   const matchedJob =
-    opportunitiesData.find((j) => j.id === opportunityId) || opportunitiesData[0];
+    liveOpportunity ||
+    opportunitiesData.find((j) => j.id === opportunityId) ||
+    opportunitiesData[0];
 
   const isSaved = savedIds.includes(matchedJob.id);
   const applicationData = appStatuses[matchedJob.id];
   const isTracked = Boolean(applicationData);
 
-  const handleToggleSave = (nextSavedState, updatedList) => {
-    setSavedIds(updatedList);
+  const handleToggleSave = (nextSavedState, updatedList, toggledId) => {
+    if (Array.isArray(updatedList)) {
+      setSavedIds(updatedList);
+      return;
+    }
+    const idToUse = toggledId || matchedJob.id;
+    setSavedIds((prev) =>
+      nextSavedState ? Array.from(new Set([...prev, idToUse])) : prev.filter((id) => id !== idToUse)
+    );
   };
 
-  const handleTrackApplication = (status = 'Applied') => {
+  const handleTrackApplication = async (status = 'Applied') => {
+    if (isApplying) return;
+
+    const isBackendId =
+      isAuthenticated &&
+      user?.accountType === 'INDIVIDUAL' &&
+      api.getToken() &&
+      UUID_REGEX.test(String(matchedJob.id || ''));
+
+    if (isBackendId) {
+      setIsApplying(true);
+      try {
+        const res = await api.applications.create({
+          opportunityId: matchedJob.id,
+          status: toApiApplicationStatus(status),
+          notes: 'Tracked from opportunity detail view.',
+        });
+        const createdApp = res?.data?.application;
+        const adapted = createdApp ? adaptBackendApplication(createdApp) : null;
+        setAppStatuses((prev) => ({
+          ...prev,
+          [matchedJob.id]: {
+            applicationId: adapted?.applicationId || createdApp?.id,
+            status,
+            appliedDate: new Date().toISOString().split('T')[0],
+            notes: 'Tracked from opportunity detail view.',
+            nextAction: 'Await talent partner screening review',
+          },
+        }));
+        addToast({
+          title: 'Application Tracked',
+          message: `"${matchedJob.title}" added to your application pipeline (${status}).`,
+          type: 'success',
+          duration: 3500,
+        });
+      } catch (err) {
+        addToast({
+          title: 'Tracking Failed',
+          message: err.message || 'Unable to track application.',
+          type: 'error',
+        });
+      } finally {
+        setIsApplying(false);
+      }
+      return;
+    }
+
     const updated = {
       ...appStatuses,
       [matchedJob.id]: {
@@ -68,7 +193,6 @@ export const OpportunityDetail = ({ opportunityId }) => {
 
     setAppStatuses(updated);
     saveStoredApplicationStatuses(updated);
-    setShowTrackModal(false);
 
     addToast({
       title: 'Application Tracked',
@@ -78,9 +202,21 @@ export const OpportunityDetail = ({ opportunityId }) => {
     });
   };
 
-  const relatedOpportunities = opportunitiesData
-    .filter((j) => j.id !== matchedJob.id && j.category === matchedJob.category)
-    .slice(0, 3);
+  const relatedOpportunities =
+    relatedLiveOpportunities.length > 0
+      ? relatedLiveOpportunities
+      : opportunitiesData
+          .filter((j) => j.id !== matchedJob.id && j.category === matchedJob.category)
+          .slice(0, 3);
+
+  if (isLoading && !liveOpportunity) {
+    return (
+      <div className="space-y-4 max-w-6xl mx-auto">
+        <div className="h-36 rounded-xl bg-surface border border-surface-border animate-pulse" />
+        <div className="h-64 rounded-xl bg-surface border border-surface-border animate-pulse" />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6 max-w-6xl mx-auto">

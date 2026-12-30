@@ -1,19 +1,20 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
-  Send,
-  Calendar,
-  Sparkles,
   ArrowRight,
-  MoreVertical,
   Trash2,
-  CheckCircle2,
-  Clock,
+  AlertCircle,
+  RefreshCw,
 } from 'lucide-react';
 import { useRouter } from '../../router/Router';
+import { useAuth } from '../../context/AuthContext';
 import { Card } from '../ui/Card';
 import { Button } from '../ui/Button';
 import { useToast } from '../ui/Toast';
-import { ApplicationStatusBadge } from './ApplicationStatusBadge';
+import api from '../../services/api';
+import {
+  adaptBackendApplication,
+  toApiApplicationStatus,
+} from '../../utils/opportunityAdapter';
 import {
   opportunitiesData,
   getStoredApplicationStatuses,
@@ -24,10 +25,76 @@ import { OpportunityEmptyState } from './OpportunityEmptyState';
 export const ApplicationTracker = ({ className = '' }) => {
   const { navigate } = useRouter();
   const { addToast } = useToast();
-  const [appStatuses, setAppStatuses] = useState(() => getStoredApplicationStatuses());
+  const { user, isAuthenticated } = useAuth();
 
-  const handleStatusChange = (jobId, newStatus) => {
-    const existing = appStatuses[jobId] || {
+  const [liveApplications, setLiveApplications] = useState(null);
+  const [appStatuses, setAppStatuses] = useState(() => getStoredApplicationStatuses());
+  const [isLoading, setIsLoading] = useState(false);
+  const [loadError, setLoadError] = useState(null);
+  const [isMutatingId, setIsMutatingId] = useState(null);
+
+  const loadApplications = useCallback(async () => {
+    if (!isAuthenticated || user?.accountType !== 'INDIVIDUAL' || !api.getToken()) {
+      setLiveApplications(null);
+      return;
+    }
+
+    setIsLoading(true);
+    setLoadError(null);
+    try {
+      const res = await api.applications.list();
+      const rows = Array.isArray(res?.data?.applications) ? res.data.applications : [];
+      setLiveApplications(rows.map(adaptBackendApplication).filter(Boolean));
+    } catch (err) {
+      setLoadError(err.message || 'Unable to load applications.');
+    } finally {
+      setIsLoading(false);
+    }
+  }, [isAuthenticated, user?.accountType]);
+
+  useEffect(() => {
+    loadApplications();
+  }, [loadApplications]);
+
+  const handleStatusChange = async (item, newStatus) => {
+    if (liveApplications !== null && item.applicationId) {
+      setIsMutatingId(item.applicationId);
+      try {
+        await api.applications.update(item.applicationId, {
+          status: toApiApplicationStatus(newStatus),
+        });
+        setLiveApplications((prev) =>
+          (prev || []).map((row) =>
+            row.applicationId === item.applicationId
+              ? {
+                  ...row,
+                  applicationData: {
+                    ...row.applicationData,
+                    status: newStatus,
+                  },
+                }
+              : row
+          )
+        );
+        addToast({
+          title: 'Application Status Updated',
+          message: `Status updated to ${newStatus}.`,
+          type: 'success',
+          duration: 3000,
+        });
+      } catch (err) {
+        addToast({
+          title: 'Update Failed',
+          message: err.message || 'Could not update application status.',
+          type: 'error',
+        });
+      } finally {
+        setIsMutatingId(null);
+      }
+      return;
+    }
+
+    const existing = appStatuses[item.id] || {
       status: 'Applied',
       appliedDate: new Date().toISOString().split('T')[0],
       notes: '',
@@ -36,7 +103,7 @@ export const ApplicationTracker = ({ className = '' }) => {
 
     const updated = {
       ...appStatuses,
-      [jobId]: {
+      [item.id]: {
         ...existing,
         status: newStatus,
       },
@@ -53,32 +120,71 @@ export const ApplicationTracker = ({ className = '' }) => {
     });
   };
 
-  const handleRemoveApplication = (jobId, jobTitle) => {
+  const handleRemoveApplication = async (item) => {
+    if (liveApplications !== null && item.applicationId) {
+      setIsMutatingId(item.applicationId);
+      try {
+        await api.applications.delete(item.applicationId);
+        setLiveApplications((prev) =>
+          (prev || []).filter((row) => row.applicationId !== item.applicationId)
+        );
+        addToast({
+          title: 'Application Untracked',
+          message: `Removed ${item.title} from application tracker.`,
+          type: 'info',
+          duration: 2500,
+        });
+      } catch (err) {
+        addToast({
+          title: 'Remove Failed',
+          message: err.message || 'Unable to remove application.',
+          type: 'error',
+        });
+      } finally {
+        setIsMutatingId(null);
+      }
+      return;
+    }
+
     const updated = { ...appStatuses };
-    delete updated[jobId];
+    delete updated[item.id];
     setAppStatuses(updated);
     saveStoredApplicationStatuses(updated);
 
     addToast({
       title: 'Application Untracked',
-      message: `Removed ${jobTitle} from application tracker.`,
+      message: `Removed ${item.title} from application tracker.`,
       type: 'info',
       duration: 2500,
     });
   };
 
-  // Map tracked job IDs to opportunity records
-  const trackedJobIds = Object.keys(appStatuses);
-  const trackedOpportunities = trackedJobIds
-    .map((id) => {
-      const opp = opportunitiesData.find((j) => j.id === id);
-      if (!opp) return null;
-      return {
-        ...opp,
-        applicationData: appStatuses[id],
-      };
-    })
-    .filter(Boolean);
+  const trackedOpportunities =
+    liveApplications !== null
+      ? liveApplications
+      : Object.keys(appStatuses)
+          .map((id) => {
+            const opp = opportunitiesData.find((j) => j.id === id);
+            if (!opp) return null;
+            return {
+              ...opp,
+              applicationData: appStatuses[id],
+            };
+          })
+          .filter(Boolean);
+
+  if (loadError) {
+    return (
+      <div className="p-4 rounded-lg bg-amber-50 border border-amber-200 flex items-center justify-between text-xs text-amber-900">
+        <span className="flex items-center gap-2"><AlertCircle className="w-4 h-4" />{loadError}</span>
+        <Button variant="outline" size="xs" onClick={loadApplications} leftIcon={<RefreshCw className="w-3 h-3" />}>Retry</Button>
+      </div>
+    );
+  }
+
+  if (isLoading && liveApplications === null) {
+    return <div className="h-40 rounded-xl bg-surface border border-surface-border animate-pulse" />;
+  }
 
   if (trackedOpportunities.length === 0) {
     return <OpportunityEmptyState type="applications" />;
@@ -103,42 +209,31 @@ export const ApplicationTracker = ({ className = '' }) => {
           </thead>
           <tbody className="divide-y divide-surface-border">
             {trackedOpportunities.map((item) => (
-              <tr key={item.id} className="hover:bg-canvas-subtle/50 transition-colors">
-                {/* Opportunity Title & Company */}
+              <tr key={item.applicationId || item.id} className="hover:bg-canvas-subtle/40 transition-colors">
                 <td className="py-3.5 px-4">
-                  <div>
-                    <button
-                      type="button"
-                      onClick={() => navigate(`/dashboard/jobs/${item.id}`)}
-                      className="font-bold text-charcoal-900 hover:text-brand-700 transition-colors text-left block"
-                    >
-                      {item.title}
-                    </button>
-                    <span className="text-[11px] text-charcoal-500 font-medium">
-                      {item.company} • {item.location}
-                    </span>
+                  <div
+                    onClick={() => navigate(`/dashboard/jobs/${item.id}`)}
+                    className="font-bold text-charcoal-900 hover:text-brand-700 cursor-pointer"
+                  >
+                    {item.title}
                   </div>
+                  <div className="text-[11px] text-charcoal-500">{item.company}</div>
                 </td>
-
-                {/* Compatibility */}
                 <td className="py-3.5 px-4">
-                  <div className="flex items-center gap-1.5 font-bold text-brand-800">
-                    <Sparkles className="w-3.5 h-3.5 text-brand-600" />
-                    <span>{item.compatibility}%</span>
-                  </div>
+                  <span className="font-mono font-bold text-brand-700 bg-brand-50 px-2 py-0.5 rounded-xs border border-brand-200">
+                    {item.compatibility}% Fit
+                  </span>
                 </td>
-
-                {/* Date */}
-                <td className="py-3.5 px-4 font-mono text-[11px] text-charcoal-600">
-                  {item.applicationData?.appliedDate || '2026-09-28'}
+                <td className="py-3.5 px-4 text-charcoal-600 font-mono">
+                  {item.applicationData?.appliedDate || '—'}
                 </td>
-
-                {/* Status Dropdown */}
                 <td className="py-3.5 px-4">
                   <select
+                    aria-label={`Status for ${item.title}`}
+                    disabled={isMutatingId === item.applicationId}
                     value={item.applicationData?.status || 'Applied'}
-                    onChange={(e) => handleStatusChange(item.id, e.target.value)}
-                    className="px-2 py-1 text-[11px] font-bold uppercase rounded-xs bg-canvas-subtle border border-surface-border text-charcoal-800 focus:ring-1 focus:ring-brand-500 cursor-pointer"
+                    onChange={(e) => handleStatusChange(item, e.target.value)}
+                    className="px-2 py-1 text-[11px] font-bold uppercase rounded-xs bg-canvas-subtle border border-surface-border text-charcoal-800 cursor-pointer"
                   >
                     {statusOptions.map((st) => (
                       <option key={st} value={st}>
@@ -147,15 +242,9 @@ export const ApplicationTracker = ({ className = '' }) => {
                     ))}
                   </select>
                 </td>
-
-                {/* Next Action */}
-                <td className="py-3.5 px-4 max-w-xs">
-                  <p className="text-[11px] text-charcoal-700 leading-tight">
-                    {item.applicationData?.nextAction || 'Await talent partner feedback'}
-                  </p>
+                <td className="py-3.5 px-4 text-charcoal-600 max-w-xs truncate">
+                  {item.applicationData?.nextAction || 'Await talent partner screening review'}
                 </td>
-
-                {/* Actions */}
                 <td className="py-3.5 px-4 text-right">
                   <div className="flex items-center justify-end gap-1.5">
                     <Button
@@ -168,8 +257,9 @@ export const ApplicationTracker = ({ className = '' }) => {
                     </Button>
                     <button
                       type="button"
-                      onClick={() => handleRemoveApplication(item.id, item.title)}
-                      className="p-1 rounded-sm text-charcoal-400 hover:text-rose-700 hover:bg-rose-50 transition-colors"
+                      disabled={isMutatingId === item.applicationId}
+                      onClick={() => handleRemoveApplication(item)}
+                      className="p-1 rounded-sm text-charcoal-400 hover:text-rose-700 hover:bg-rose-50 transition-colors cursor-pointer"
                       title="Untrack application"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
@@ -185,7 +275,7 @@ export const ApplicationTracker = ({ className = '' }) => {
       {/* Mobile Stacked Card View */}
       <div className="md:hidden space-y-3">
         {trackedOpportunities.map((item) => (
-          <Card key={item.id} className="p-4 space-y-3 bg-surface">
+          <Card key={item.applicationId || item.id} className="p-4 space-y-3 bg-surface">
             <div className="flex items-start justify-between gap-2">
               <div>
                 <span className="text-xs font-semibold text-charcoal-500">
@@ -210,8 +300,9 @@ export const ApplicationTracker = ({ className = '' }) => {
                   Status:
                 </span>
                 <select
+                  disabled={isMutatingId === item.applicationId}
                   value={item.applicationData?.status || 'Applied'}
-                  onChange={(e) => handleStatusChange(item.id, e.target.value)}
+                  onChange={(e) => handleStatusChange(item, e.target.value)}
                   className="px-2 py-1 text-[11px] font-bold uppercase rounded-xs bg-canvas-subtle border border-surface-border text-charcoal-800"
                 >
                   {statusOptions.map((st) => (
@@ -233,7 +324,8 @@ export const ApplicationTracker = ({ className = '' }) => {
             <div className="pt-2 border-t border-surface-border flex items-center justify-between">
               <button
                 type="button"
-                onClick={() => handleRemoveApplication(item.id, item.title)}
+                disabled={isMutatingId === item.applicationId}
+                onClick={() => handleRemoveApplication(item)}
                 className="text-xs text-rose-600 font-semibold"
               >
                 Untrack

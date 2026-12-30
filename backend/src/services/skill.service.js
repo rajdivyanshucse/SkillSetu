@@ -117,7 +117,7 @@ export const addUserSkill = async (userId, { skillId, proficiency = 'INTERMEDIAT
 export const updateUserSkill = async (userId, skillId, data) => {
   const profile = await getProfile(userId);
 
-  const existing = await prisma.userSkill.findUnique({
+  let existing = await prisma.userSkill.findUnique({
     where: {
       profileId_skillId: {
         profileId: profile.id,
@@ -127,6 +127,13 @@ export const updateUserSkill = async (userId, skillId, data) => {
   });
 
   if (!existing) {
+    const byId = await prisma.userSkill.findUnique({ where: { id: skillId } });
+    if (byId && byId.profileId === profile.id) {
+      existing = byId;
+    }
+  }
+
+  if (!existing) {
     throw ApiError.notFound('Skill is not associated with your profile', 'USER_SKILL_NOT_FOUND');
   }
 
@@ -134,7 +141,7 @@ export const updateUserSkill = async (userId, skillId, data) => {
     where: {
       profileId_skillId: {
         profileId: profile.id,
-        skillId,
+        skillId: existing.skillId,
       },
     },
     data,
@@ -150,7 +157,7 @@ export const updateUserSkill = async (userId, skillId, data) => {
 export const removeUserSkill = async (userId, skillId) => {
   const profile = await getProfile(userId);
 
-  const existing = await prisma.userSkill.findUnique({
+  let existing = await prisma.userSkill.findUnique({
     where: {
       profileId_skillId: {
         profileId: profile.id,
@@ -160,6 +167,13 @@ export const removeUserSkill = async (userId, skillId) => {
   });
 
   if (!existing) {
+    const byId = await prisma.userSkill.findUnique({ where: { id: skillId } });
+    if (byId && byId.profileId === profile.id) {
+      existing = byId;
+    }
+  }
+
+  if (!existing) {
     throw ApiError.notFound('Skill not found in user profile', 'USER_SKILL_NOT_FOUND');
   }
 
@@ -167,7 +181,7 @@ export const removeUserSkill = async (userId, skillId) => {
     where: {
       profileId_skillId: {
         profileId: profile.id,
-        skillId,
+        skillId: existing.skillId,
       },
     },
   });
