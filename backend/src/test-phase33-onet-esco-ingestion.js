@@ -3,6 +3,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import app from './app.js';
 import prisma from './config/db.js';
+import { initIsolatedTestEnv } from './utils/testAuthHelper.js';
+
+initIsolatedTestEnv();
 import { onetConnectorService, ONET_SOURCE_KEY } from './services/ingestion/onetConnector.service.js';
 import { escoConnectorService, ESCO_SOURCE_KEY } from './services/ingestion/escoConnector.service.js';
 import { downloadSecurityService } from './services/ingestion/downloadSecurity.service.js';

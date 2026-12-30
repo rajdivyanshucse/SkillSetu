@@ -22,6 +22,9 @@
  */
 import http from 'node:http';
 import app from './app.js';
+import { initIsolatedTestEnv } from './utils/testAuthHelper.js';
+
+initIsolatedTestEnv();
 
 let server;
 let baseUrl;

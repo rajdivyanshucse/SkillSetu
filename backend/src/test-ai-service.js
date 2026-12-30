@@ -13,6 +13,9 @@ import app from './app.js';
 import env from './config/env.js';
 import aiClient from './services/aiClient.service.js';
 import prisma from './config/db.js';
+import { initIsolatedTestEnv } from './utils/testAuthHelper.js';
+
+initIsolatedTestEnv();
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { User, Shield, Key, LogOut, Laptop, Smartphone, CheckCircle2, AlertCircle } from 'lucide-react';
 import SettingsLayout from '../../components/settings/SettingsLayout';
 import SettingsHeader from '../../components/settings/SettingsHeader';
@@ -11,11 +11,14 @@ import Badge from '../../components/ui/Badge';
 import Modal, { ConfirmDialog } from '../../components/ui/Modal';
 import { useToast } from '../../components/ui/Toast';
 import { useAuth } from '../../context/AuthContext';
+import { useRouter } from '../../router/Router';
+import api from '../../services/api';
 import { getStoredSettings, saveSettings } from '../../utils/settingsIntelligence';
 
 export const AccountSettingsPage = () => {
   const { addToast } = useToast();
-  const { user } = useAuth();
+  const { user, logout, refreshUser } = useAuth();
+  const { navigate } = useRouter();
   const initialSettings = getStoredSettings();
 
   const hydrateAccount = (baseAccount) => {
@@ -32,6 +35,9 @@ export const AccountSettingsPage = () => {
       ...baseAccount,
       fullName: isMockName ? realName : baseAccount.fullName,
       email: isMockEmail ? (user.email || baseAccount.email) : baseAccount.email,
+      accountType: user.accountType || baseAccount.accountType,
+      accountStatus: user.status || baseAccount.accountStatus,
+      memberSince: user.createdAt ? new Date(user.createdAt).toLocaleDateString() : baseAccount.memberSince,
       location:
         baseAccount.location === 'Bengaluru, Karnataka, India' && user.profile?.location
           ? user.profile.location
@@ -42,38 +48,100 @@ export const AccountSettingsPage = () => {
   const [account, setAccount] = useState(() => hydrateAccount(initialSettings.account));
   const [hasChanges, setHasChanges] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [isLoadingSessions, setIsLoadingSessions] = useState(false);
 
   // Password Modal
   const [showPasswordModal, setShowPasswordModal] = useState(false);
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [isUpdatingPassword, setIsUpdatingPassword] = useState(false);
+
+  useEffect(() => {
+    let isMounted = true;
+    const loadLiveAccount = async () => {
+      if (!api.getToken()) return;
+      setIsLoadingSessions(true);
+      try {
+        const [profileRes, sessionsRes] = await Promise.allSettled([
+          api.profile.get(),
+          api.auth.getSessions(),
+        ]);
+
+        if (!isMounted) return;
+
+        setAccount((prev) => {
+          const next = { ...prev };
+          if (profileRes.status === 'fulfilled' && profileRes.value?.data?.profile) {
+            const p = profileRes.value.data.profile;
+            if (p.fullName) next.fullName = p.fullName;
+            if (p.location) next.location = p.location;
+          }
+          if (sessionsRes.status === 'fulfilled' && Array.isArray(sessionsRes.value?.data?.sessions)) {
+            next.sessions = sessionsRes.value.data.sessions
+              .filter((s) => !s.isRevoked && !s.isExpired)
+              .map((s) => ({
+                id: s.id,
+                device: s.userAgent || 'Browser Session',
+                location: 'Active Session',
+                ip: s.ipAddress || 'Unknown IP',
+                lastActive: s.lastUsedAt ? new Date(s.lastUsedAt).toLocaleString() : 'Active',
+                current: Boolean(s.isCurrent),
+              }));
+          }
+          return next;
+        });
+      } catch (err) {
+        console.warn('[AccountSettings] Live load fallback:', err.message);
+      } finally {
+        if (isMounted) setIsLoadingSessions(false);
+      }
+    };
+    loadLiveAccount();
+    return () => {
+      isMounted = false;
+    };
+  }, []);
 
   const handleChange = (field, value) => {
     setAccount((prev) => ({ ...prev, [field]: value }));
     setHasChanges(true);
   };
 
-  const handleSave = () => {
+  const handleSave = async () => {
     setIsSaving(true);
-    setTimeout(() => {
+    try {
+      if (api.getToken()) {
+        await api.profile.update({
+          fullName: account.fullName,
+          location: account.location,
+        });
+        await refreshUser?.();
+      }
       saveSettings({ account });
-      setIsSaving(false);
       setHasChanges(false);
       addToast({
-        title: 'Account Information Updated',
-        message: 'Your personal profile details have been saved to local workspace context.',
+        title: 'Account Information Saved',
+        message: 'Your personal profile details have been persisted to your SkillSetu account.',
         type: 'success',
       });
-    }, 400);
+    } catch (err) {
+      addToast({
+        title: 'Save Failed',
+        message: err.message || 'Unable to save profile changes to server.',
+        type: 'danger',
+      });
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   const handleCancel = () => {
-    setAccount(initialSettings.account);
+    setAccount(hydrateAccount(initialSettings.account));
     setHasChanges(false);
   };
 
-  const handleChangePassword = (e) => {
+  const handleChangePassword = async (e) => {
     e.preventDefault();
     if (!newPassword || newPassword !== confirmPassword) {
       addToast({
@@ -84,35 +152,67 @@ export const AccountSettingsPage = () => {
       return;
     }
 
-    setShowPasswordModal(false);
-    setCurrentPassword('');
-    setNewPassword('');
-    setConfirmPassword('');
-    addToast({
-      title: 'Password Changed (Simulated)',
-      message: 'Your account access credentials have been updated in prototype session memory.',
-      type: 'success',
-    });
+    setIsUpdatingPassword(true);
+    try {
+      await api.auth.changePassword({
+        currentPassword,
+        newPassword,
+      });
+      setShowPasswordModal(false);
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      addToast({
+        title: 'Password Updated',
+        message: 'Your password has been updated and other active sessions were revoked for security.',
+        type: 'success',
+      });
+    } catch (err) {
+      addToast({
+        title: 'Password Update Failed',
+        message: err.message || 'Could not update password. Check your current password and policy requirements.',
+        type: 'danger',
+      });
+    } finally {
+      setIsUpdatingPassword(false);
+    }
   };
 
-  const handleSignOutOtherSessions = () => {
-    setAccount((prev) => ({
-      ...prev,
-      sessions: prev.sessions.filter((s) => s.current),
-    }));
-    addToast({
-      title: 'Other Sessions Terminated',
-      message: 'All secondary sessions have been revoked.',
-      type: 'info',
-    });
+  const handleSignOutOtherSessions = async () => {
+    const otherSessions = (account.sessions || []).filter((s) => !s.current);
+    try {
+      const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+      await Promise.all(
+        otherSessions
+          .filter((s) => uuidRe.test(s.id))
+          .map((s) => api.auth.revokeSession(s.id))
+      );
+      setAccount((prev) => ({
+        ...prev,
+        sessions: (prev.sessions || []).filter((s) => s.current),
+      }));
+      addToast({
+        title: 'Other Sessions Terminated',
+        message: 'All secondary sessions have been revoked on the server.',
+        type: 'info',
+      });
+    } catch (err) {
+      addToast({
+        title: 'Session Revocation Failed',
+        message: err.message || 'Unable to revoke remote sessions.',
+        type: 'danger',
+      });
+    }
   };
 
-  const handleSignOut = () => {
+  const handleSignOut = async () => {
+    await logout();
     addToast({
-      title: 'Sign Out (Simulated)',
-      message: 'You have been signed out in prototype mode.',
+      title: 'Signed Out',
+      message: 'Your SkillSetu session has been terminated.',
       type: 'info',
     });
+    navigate('/login');
   };
 
   return (
@@ -208,7 +308,7 @@ export const AccountSettingsPage = () => {
           <div className="space-y-3 pt-2">
             <div className="flex items-center justify-between">
               <h4 className="text-body-sm font-bold text-charcoal-900">
-                Active Browser Sessions ({account.sessions?.length || 1})
+                Active Browser Sessions ({isLoadingSessions ? '...' : account.sessions?.length || 0})
               </h4>
               <button
                 type="button"
@@ -294,11 +394,11 @@ export const AccountSettingsPage = () => {
           isOpen={showPasswordModal}
           onClose={() => setShowPasswordModal(false)}
           size="sm"
-          title="Change Password (Simulated)"
+          title="Change Account Password"
         >
           <form onSubmit={handleChangePassword} className="space-y-4">
             <p className="text-caption text-charcoal-500">
-              Update your account password. In this prototype, changes are validated and recorded locally.
+              Update your account password. Changing your password revokes other active sessions across devices.
             </p>
 
             <Input
@@ -332,8 +432,8 @@ export const AccountSettingsPage = () => {
               <Button variant="outline" size="sm" type="button" onClick={() => setShowPasswordModal(false)}>
                 Cancel
               </Button>
-              <Button variant="primary" size="sm" type="submit">
-                Update Password
+              <Button variant="primary" size="sm" type="submit" disabled={isUpdatingPassword}>
+                {isUpdatingPassword ? 'Updating...' : 'Update Password'}
               </Button>
             </div>
           </form>

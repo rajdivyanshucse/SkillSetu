@@ -281,7 +281,28 @@ export const AuthProvider = ({ children }) => {
   }, []);
 
   /**
-   * 9. Logout
+   * 9. Refresh authenticated user state from backend (/auth/me)
+   */
+  const refreshUser = useCallback(async () => {
+    if (!api.getToken()) return null;
+    try {
+      const res = await api.auth.getMe();
+      if (res?.data?.user) {
+        setUser(res.data.user);
+        if (typeof localStorage !== 'undefined') {
+          localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(res.data.user));
+        }
+        return res.data.user;
+      }
+      return null;
+    } catch (err) {
+      console.warn('[AuthContext] Refresh user failed:', err.message);
+      return null;
+    }
+  }, []);
+
+  /**
+   * 10. Logout
    */
   const logout = useCallback(async () => {
     try {
@@ -309,6 +330,7 @@ export const AuthProvider = ({ children }) => {
     forgotPassword,
     verifyPasswordResetOtp,
     resetPassword,
+    refreshUser,
     logout,
   }), [
     user,
@@ -324,6 +346,7 @@ export const AuthProvider = ({ children }) => {
     forgotPassword,
     verifyPasswordResetOtp,
     resetPassword,
+    refreshUser,
     logout,
   ]);
 

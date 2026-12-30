@@ -158,81 +158,162 @@ export const DataQualityDashboardPage = () => {
   const [selectedQuarantineRecord, setSelectedQuarantineRecord] = useState(null);
   const [qualityScoreFormulaOpen, setQualityScoreFormulaOpen] = useState(true);
   const [checkingSourceId, setCheckingSourceId] = useState(null);
+  const [loadingData, setLoadingData] = useState(true);
+  const [usingBaseline, setUsingBaseline] = useState(false);
 
   const [systemHealth, setSystemHealth] = useState({
     backendStatus: 'HEALTHY',
-    backendUptime: '99.98%',
+    backendUptime: '0s',
     aiServiceStatus: 'HEALTHY',
     aiModel: 'FastAPI + sentence-transformers (all-MiniLM-L6-v2)',
     databaseStatus: 'HEALTHY',
-    dbEngine: 'PostgreSQL 16',
+    dbEngine: 'PostgreSQL / MongoDB',
     pgvectorStatus: 'ENABLED',
     vectorDimension: 384,
     activeJobs: 0
   });
 
   useEffect(() => {
+    let isMounted = true;
     const fetchAdminData = async () => {
+      setLoadingData(true);
       try {
-        const [healthRes, sourcesRes] = await Promise.allSettled([
-          api.health.getHealth ? api.health.getHealth() : null,
-          api.admin?.getSourcesSummary ? api.admin.getSourcesSummary() : null,
+        const [healthRes, sourcesRes, datasetsRes, quarantineRes, metricsRes] = await Promise.allSettled([
+          api.health.getHealth(),
+          api.admin.ingestion.getSourcesSummary(),
+          api.admin.ingestion.getDatasets(),
+          api.admin.ingestion.getQuarantine({ status: 'QUARANTINED' }),
+          api.admin.getMetrics(),
         ]);
 
-        if (healthRes.status === 'fulfilled' && healthRes.value?.status) {
+        if (!isMounted) return;
+
+        if (healthRes.status === 'fulfilled' && healthRes.value?.data) {
+          const h = healthRes.value.data;
+          const db = h.database || {};
+          const ai = h.aiService || {};
+          const providerLabel =
+            db.persistenceMode === 'ephemeral_memory'
+              ? 'Ephemeral MemoryStore (DB Unconfigured)'
+              : db.provider === 'mongodb'
+              ? 'MongoDB Atlas Adapter'
+              : 'PostgreSQL 16 (Prisma)';
           setSystemHealth((prev) => ({
             ...prev,
-            backendStatus: healthRes.value.status === 'OK' ? 'HEALTHY' : 'DEGRADED',
-            databaseStatus: healthRes.value.database === 'UP' ? 'HEALTHY' : 'DOWN'
+            backendStatus: h.status === 'healthy' ? 'HEALTHY' : 'DEGRADED',
+            backendUptime: h.uptime?.formatted || prev.backendUptime,
+            aiServiceStatus: ai.available ? (ai.status || 'HEALTHY').toUpperCase() : 'OFFLINE',
+            databaseStatus: db.status === 'connected' ? 'HEALTHY' : (db.status || 'DOWN').toUpperCase(),
+            dbEngine: providerLabel,
+            pgvectorStatus: db.pgvector?.available ? 'ENABLED' : 'INACTIVE',
+            vectorDimension: db.pgvector?.dimension || 384,
+            activeJobs: h.metrics?.activeBackgroundJobs ?? prev.activeJobs,
           }));
         }
 
         if (sourcesRes.status === 'fulfilled' && Array.isArray(sourcesRes.value?.data)) {
-          setSources(sourcesRes.value.data);
+          if (sourcesRes.value.data.length > 0) {
+            setSources(sourcesRes.value.data);
+          }
+          setUsingBaseline(false);
+        } else {
+          setUsingBaseline(true);
+        }
+
+        if (datasetsRes.status === 'fulfilled' && Array.isArray(datasetsRes.value?.data)) {
+          const liveDatasets = datasetsRes.value.data.map((d) => ({
+            id: d.id,
+            name: d.name,
+            source: d.sourceId || d.category || 'Registered Source',
+            version: d.currentVersionId || 'v1',
+            provenance: d.metadata?.provenance || 'IMPORTED',
+            acceptedRecords: d.metadata?.acceptedRecords ?? 0,
+            totalRecords: d.metadata?.totalRecords ?? 0,
+            quarantinedRecords: d.metadata?.quarantinedRecords ?? 0,
+            qualityScore: d.metadata?.qualityScore ?? 100,
+            importedAt: d.createdAt ? new Date(d.createdAt).toISOString().slice(0, 10) : '—',
+          }));
+          if (liveDatasets.length > 0) {
+            setDatasets(liveDatasets);
+          }
+        }
+
+        if (quarantineRes.status === 'fulfilled' && Array.isArray(quarantineRes.value?.data)) {
+          const liveQuarantine = quarantineRes.value.data.map((q) => ({
+            id: q.id,
+            datasetVersion: q.datasetVersionId || 'unknown-version',
+            errorCategory: q.reason || 'VALIDATION_ERROR',
+            errorDetails: Array.isArray(q.validationErrors)
+              ? q.validationErrors.join('; ')
+              : (q.validationErrors || 'Quarantined during ingestion validation'),
+            rawPayload: typeof q.rawPayload === 'string' ? q.rawPayload : JSON.stringify(q.rawPayload || {}, null, 2),
+          }));
+          setQuarantine(liveQuarantine);
+        }
+
+        if (metricsRes.status === 'fulfilled' && metricsRes.value?.data) {
+          setSystemHealth((prev) => ({
+            ...prev,
+            activeJobs: metricsRes.value.data.activeJobs ?? prev.activeJobs,
+          }));
         }
       } catch (e) {
+        if (isMounted) setUsingBaseline(true);
         console.info('[AdminDashboard] Using deterministic system health baseline');
+      } finally {
+        if (isMounted) setLoadingData(false);
       }
     };
     fetchAdminData();
+    return () => {
+      isMounted = false;
+    };
   }, []);
 
   const handleCheckUpdate = async (source) => {
     setCheckingSourceId(source.id);
     try {
-      if (api.admin?.checkSourceUpdate) {
-        await api.admin.checkSourceUpdate(source.id);
-      }
-      setTimeout(() => {
-        setCheckingSourceId(null);
-        addToast({
-          title: `Update Check: ${source.name}`,
-          message: source.officialKey === 'ONET' 
-            ? 'Checked official USDOL/ETA O*NET repository. Latest available release: 30.1 (Synchronized).'
-            : source.officialKey === 'ESCO'
-            ? 'Checked European Commission ESCO portal. Latest available release: v1.2.0 (Synchronized).'
-            : 'Source version is up-to-date with upstream repository.',
-          type: 'success',
-        });
-      }, 600);
-    } catch (err) {
-      setCheckingSourceId(null);
+      const res = await api.admin.ingestion.checkSourceUpdate(source.id);
+      const info = res?.data;
       addToast({
-        title: 'Update Check Completed',
-        message: 'Checked official repository. Version matches latest release.',
-        type: 'info',
+        title: `Update Check: ${info?.sourceName || source.name}`,
+        message: info?.releaseNotes
+          ? `${info.releaseNotes} Latest release: ${info.latestAvailableRelease || 'up to date'}.`
+          : 'Checked upstream source registry cleanly.',
+        type: info?.updateAvailable ? 'info' : 'success',
       });
+    } catch (err) {
+      addToast({
+        title: 'Source Check Unavailable',
+        message: err.message || 'Could not reach admin ingestion update check endpoint.',
+        type: 'warning',
+      });
+    } finally {
+      setCheckingSourceId(null);
     }
   };
 
-  const handleReviewQuarantine = (recordId, decision) => {
-    setQuarantine((prev) => prev.filter((r) => r.id !== recordId));
-    setSelectedQuarantineRecord(null);
-    addToast({
-      title: `Quarantine Record ${decision === 'RESOLVE' ? 'Resolved' : 'Rejected'}`,
-      message: `Record ${recordId} was processed and removed from the active quarantine queue.`,
-      type: 'info'
-    });
+  const handleReviewQuarantine = async (recordId, decision) => {
+    const targetStatus = decision === 'RESOLVE' ? 'APPROVED' : 'DISCARDED';
+    try {
+      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(recordId);
+      if (isUuid && api.admin?.ingestion?.reviewQuarantine) {
+        await api.admin.ingestion.reviewQuarantine(recordId, { status: targetStatus });
+      }
+      setQuarantine((prev) => prev.filter((r) => r.id !== recordId));
+      setSelectedQuarantineRecord(null);
+      addToast({
+        title: `Quarantine Record ${decision === 'RESOLVE' ? 'Resolved' : 'Rejected'}`,
+        message: `Record ${recordId} marked ${targetStatus} and removed from the active quarantine queue.`,
+        type: 'info',
+      });
+    } catch (err) {
+      addToast({
+        title: 'Quarantine Update Failed',
+        message: err.message || 'Failed to persist quarantine review decision.',
+        type: 'danger',
+      });
+    }
   };
 
   return (
@@ -249,7 +330,7 @@ export const DataQualityDashboardPage = () => {
                 ADMINISTRATION & OBSERVABILITY
               </Badge>
               <Badge variant="outline" className="text-[11px] font-mono border-emerald-300 text-emerald-700 bg-emerald-50/50">
-                DATA INTEGRITY SCORE: 95.2%
+                {loadingData ? 'SYNCING LIVE TELEMETRY...' : usingBaseline ? 'BASELINE SNAPSHOT (OFFLINE)' : 'LIVE ADMIN TELEMETRY'}
               </Badge>
             </div>
             <h1 className="text-display-sm font-bold text-charcoal-900 tracking-tight">

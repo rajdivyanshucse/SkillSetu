@@ -35,13 +35,27 @@ export const TargetRoleChangesCard = ({
       if (!api.getToken()) return;
       setIsLoading(true);
       try {
-        const rId = targetRoleId || 'role-backend-1';
+        let rId = targetRoleId;
+        if (!rId && api.profile?.getTargetRole) {
+          const targetRes = await api.profile.getTargetRole().catch(() => null);
+          rId = targetRes?.data?.targetRole?.id || null;
+        }
+        if (!rId) {
+          const careerRes = await api.intelligence?.getCareer?.().catch(() => null);
+          const roles = careerRes?.data?.availableRoles || [];
+          const matching = roles.find(
+            (r) => r.name?.toLowerCase() === String(targetRole || '').toLowerCase()
+          );
+          rId = matching?.id || roles[0]?.id || null;
+        }
+        if (!rId) return;
+
         const res = await api.futureCapabilities.getRoleCapabilities(rId);
         if (isMounted && res?.data) {
           setBackendData(res.data);
         }
       } catch {
-        // Fallback gracefully to demo presentation
+        // Fallback gracefully when backend capability data is unavailable
       } finally {
         if (isMounted) setIsLoading(false);
       }
@@ -51,7 +65,7 @@ export const TargetRoleChangesCard = ({
     return () => {
       isMounted = false;
     };
-  }, [targetRoleId]);
+  }, [targetRoleId, targetRole]);
 
   const liveGaps = backendData?.futureRelevantGaps || [];
   const topGap = liveGaps[0];
@@ -107,11 +121,13 @@ export const TargetRoleChangesCard = ({
                 <TrendingUp className="w-4 h-4" />
               </div>
               <CardTitle className="text-base sm:text-lg">
-                What's Changing for {targetRole}
+                What's Changing for {backendData?.targetRole?.name || targetRole}
               </CardTitle>
             </div>
             <CardDescription className="text-xs">
-              Observed capability shifts and high-impact development focus areas.
+              {isLoading
+                ? 'Syncing live role capability horizon...'
+                : 'Observed capability shifts and high-impact development focus areas.'}
             </CardDescription>
           </div>
 
@@ -133,22 +149,29 @@ export const TargetRoleChangesCard = ({
               Your Next Best Capability Action
             </span>
             <span className="text-[11px] font-bold text-rose-700 bg-rose-50 px-2 py-0.5 rounded border border-rose-200">
-              High Development Priority
+              {topGap?.developmentPriority ? `${topGap.developmentPriority} Development Priority` : 'High Development Priority'}
             </span>
           </div>
 
           <div className="space-y-1">
             <h4 className="text-sm font-bold text-charcoal-900">
-              Build & Attach Docker Implementation Evidence
+              {topGap?.skill?.name
+                ? `Build & Attach ${topGap.skill.name} Implementation Evidence`
+                : 'Build & Attach Docker Implementation Evidence'}
             </h4>
             <p className="text-xs text-charcoal-600 leading-relaxed">
-              <strong>Why:</strong> Required for Backend Engineer benchmark • +24% growing market signal • Currently missing project evidence.
+              <strong>Why:</strong>{' '}
+              {topGap?.reasons?.length > 0
+                ? topGap.reasons.join(' • ')
+                : 'Required for Backend Engineer benchmark • +24% growing market signal • Currently missing project evidence.'}
             </p>
           </div>
 
           <div className="pt-2 flex items-center justify-between border-t border-brand-200/60">
             <span className="text-[11px] text-charcoal-500 font-medium">
-              Target Build: Multi-stage Dockerfile for REST API
+              {topGap?.horizonLabel
+                ? `Horizon: ${topGap.horizonLabel} • State: ${topGap.candidateState?.capabilityState || 'EVIDENCE_NEEDED'}`
+                : 'Target Build: Multi-stage Dockerfile for REST API'}
             </span>
 
             <Button

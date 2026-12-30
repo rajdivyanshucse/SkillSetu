@@ -4,12 +4,21 @@ import env from './env.js';
 
 const globalForMongo = globalThis;
 
+// Collections pre-populated in MemoryStore._seedInitialCatalog();
+// Mongo sync preserves seeded entries while merging/updating persisted DB additions.
 const SEEDED_COLLECTIONS = new Set([
   'users',
   'individualProfiles',
   'organizations',
   'organizationMembers',
   'departments',
+  'skills',
+  'roles',
+  'roleSkills',
+  'opportunities',
+  'advertisedCompensations',
+  'learningPaths',
+  'learningResources',
   'userSkills',
   'experiences',
   'educations',
@@ -19,17 +28,30 @@ const SEEDED_COLLECTIONS = new Set([
   'planningScenarios',
   'planningRoadmapActions',
   'organizationLearningPrograms',
+  'skillDemandObservations',
+  'roleDemandObservations',
 ]);
 
+// Complete 53-model MongoDB adapter collection inventory (52 Map collections + authAuditLogs array)
 const MUTABLE_MAP_COLLECTIONS = [
   'users',
   'individualProfiles',
   'organizations',
   'organizationMembers',
   'departments',
+  'skills',
+  'roles',
+  'roleSkills',
+  'skillEmbeddings',
   'userSkills',
   'experiences',
   'educations',
+  'opportunities',
+  'opportunitySkills',
+  'advertisedCompensations',
+  'learningPaths',
+  'learningModules',
+  'learningResources',
   'authSessions',
   'authOtps',
   'emailVerificationTokens',
@@ -44,6 +66,11 @@ const MUTABLE_MAP_COLLECTIONS = [
   'capabilityDevelopmentPlans',
   'roadmapStageProgresses',
   'roadmapReevaluations',
+  'skillDemandObservations',
+  'roleDemandObservations',
+  'demandForecasts',
+  'demandTrendSnapshots',
+  'recommendations',
   'recommendationFeedback',
   'organizationSkills',
   'futureSkills',
@@ -51,23 +78,38 @@ const MUTABLE_MAP_COLLECTIONS = [
   'planningScenarios',
   'planningRoadmapActions',
   'organizationLearningPrograms',
+  'dataSources',
+  'datasets',
+  'datasetVersions',
+  'ingestionJobRecords',
+  'ingestionRecords',
+  'dataQualityReports',
+  'quarantinedRecords',
+  'externalTaxonomyMappings',
 ];
 
 const ALL_PERSISTED_KEYS = [...MUTABLE_MAP_COLLECTIONS, 'authAuditLogs'];
 
 const MODEL_TO_COLLECTIONS = {
-  user: ['users', 'individualProfiles', 'organizations', 'organizationMembers'],
-  individualProfile: ['individualProfiles', 'users', 'userSkills', 'experiences', 'educations'],
-  userSkill: ['userSkills', 'individualProfiles'],
+  user: ['users', 'individualProfiles', 'organizations', 'organizationMembers', 'userSkills', 'skills'],
+  individualProfile: ['individualProfiles', 'users', 'roles', 'userSkills', 'skills', 'experiences', 'educations', 'growthMilestones', 'growthProjects'],
+  skill: ['skills', 'skillEmbeddings', 'roleSkills', 'userSkills'],
+  role: ['roles', 'roleSkills', 'skills'],
+  roleSkill: ['roleSkills', 'roles', 'skills'],
+  skillEmbedding: ['skillEmbeddings', 'skills'],
+  userSkill: ['userSkills', 'individualProfiles', 'skills'],
   experience: ['experiences', 'individualProfiles'],
   education: ['educations', 'individualProfiles'],
-  organization: ['organizations', 'organizationMembers', 'departments'],
-  organizationMember: ['organizationMembers', 'organizations', 'users'],
+  opportunity: ['opportunities', 'opportunitySkills', 'skills', 'advertisedCompensations', 'organizations'],
+  opportunitySkill: ['opportunitySkills', 'opportunities', 'skills'],
+  advertisedCompensation: ['advertisedCompensations', 'opportunities', 'roles'],
+  organization: ['organizations', 'organizationMembers', 'departments', 'organizationSkills', 'skills'],
+  organizationMember: ['organizationMembers', 'organizations', 'users', 'individualProfiles'],
   department: ['departments', 'organizations'],
-  organizationSkill: ['organizationSkills', 'organizations'],
-  futureSkill: ['futureSkills', 'organizations'],
-  talentShortlist: ['talentShortlists', 'organizations'],
-  planningScenario: ['planningScenarios', 'organizations'],
+  organizationSkill: ['organizationSkills', 'organizations', 'skills'],
+  futureSkill: ['futureSkills', 'organizations', 'skills'],
+  talentShortlist: ['talentShortlists', 'organizations', 'users'],
+  planningScenario: ['planningScenarios', 'organizations', 'planningRoadmapActions'],
   planningRoadmapAction: ['planningRoadmapActions', 'planningScenarios'],
   organizationLearningProgram: ['organizationLearningPrograms', 'organizations'],
   authSession: ['authSessions', 'users', 'individualProfiles', 'organizations', 'organizationMembers'],
@@ -75,17 +117,33 @@ const MODEL_TO_COLLECTIONS = {
   passwordResetToken: ['passwordResetTokens', 'users'],
   authOtp: ['authOtps'],
   authAuditLog: ['authAuditLogs'],
-  savedOpportunity: ['savedOpportunities'],
-  application: ['applications'],
-  growthMilestone: ['growthMilestones'],
-  growthProject: ['growthProjects'],
-  learningProgress: ['learningProgress'],
-  capabilityEvidence: ['capabilityEvidences'],
-  developmentRoadmap: ['developmentRoadmaps'],
-  capabilityDevelopmentPlan: ['capabilityDevelopmentPlans'],
-  roadmapStageProgress: ['roadmapStageProgresses'],
-  roadmapReevaluation: ['roadmapReevaluations'],
-  recommendationFeedback: ['recommendationFeedback'],
+  savedOpportunity: ['savedOpportunities', 'opportunities', 'advertisedCompensations'],
+  application: ['applications', 'opportunities', 'advertisedCompensations'],
+  growthMilestone: ['growthMilestones', 'individualProfiles'],
+  growthProject: ['growthProjects', 'individualProfiles'],
+  learningPath: ['learningPaths', 'learningModules', 'learningResources'],
+  learningModule: ['learningModules', 'learningPaths', 'learningResources'],
+  learningResource: ['learningResources', 'learningPaths', 'learningModules', 'skills'],
+  learningProgress: ['learningProgress', 'learningResources', 'learningPaths', 'skills'],
+  capabilityEvidence: ['capabilityEvidences', 'individualProfiles', 'skills'],
+  developmentRoadmap: ['developmentRoadmaps', 'capabilityDevelopmentPlans', 'roadmapStageProgresses', 'roadmapReevaluations'],
+  capabilityDevelopmentPlan: ['capabilityDevelopmentPlans', 'developmentRoadmaps', 'skills'],
+  roadmapStageProgress: ['roadmapStageProgresses', 'developmentRoadmaps'],
+  roadmapReevaluation: ['roadmapReevaluations', 'developmentRoadmaps'],
+  skillDemandObservation: ['skillDemandObservations', 'skills'],
+  roleDemandObservation: ['roleDemandObservations', 'roles'],
+  demandForecast: ['demandForecasts', 'skills', 'roles'],
+  demandTrendSnapshot: ['demandTrendSnapshots', 'skills'],
+  recommendation: ['recommendations', 'users', 'skills', 'roles'],
+  recommendationFeedback: ['recommendationFeedback', 'recommendations'],
+  dataSource: ['dataSources', 'datasets'],
+  dataset: ['datasets', 'dataSources', 'datasetVersions'],
+  datasetVersion: ['datasetVersions', 'datasets', 'dataSources'],
+  ingestionJobRecord: ['ingestionJobRecords', 'datasetVersions'],
+  ingestionRecord: ['ingestionRecords', 'datasetVersions'],
+  dataQualityReport: ['dataQualityReports', 'datasetVersions'],
+  quarantinedRecord: ['quarantinedRecords', 'datasetVersions'],
+  externalTaxonomyMapping: ['externalTaxonomyMappings', 'skills', 'roles'],
 };
 
 const WRITE_METHODS = new Set([
@@ -109,6 +167,10 @@ const enqueueMongoOp = (task) => {
 
 export const isMongoConfigured = () => Boolean(env.mongodbUri) && !env.isTest;
 
+export const getPersistedCollectionNames = () => [...ALL_PERSISTED_KEYS];
+
+export const getCollectionsForModel = (modelName) => MODEL_TO_COLLECTIONS[modelName] || [];
+
 const getMongoDb = async () => {
   if (!env.mongodbUri) {
     throw new Error('MONGODB_URI is not configured');
@@ -129,28 +191,34 @@ const getMongoDb = async () => {
   return env.mongodbDbName ? client.db(env.mongodbDbName) : client.db('skillsetu');
 };
 
+const getStoreMap = (store, key) => {
+  if (key === 'learningProgress') return store.learningProgressStore;
+  return store[key];
+};
+
 const captureSeedIds = (store) => {
   if (seedIdsByCollection) return seedIdsByCollection;
   seedIdsByCollection = {};
   for (const key of MUTABLE_MAP_COLLECTIONS) {
-    const map = store[key];
+    const map = getStoreMap(store, key);
     seedIdsByCollection[key] = new Set(map instanceof Map ? map.keys() : []);
   }
   return seedIdsByCollection;
 };
 
 const sanitizeMongoDoc = (doc) => {
-  if (!doc) return doc;
-  const { _id, ...rest } = doc;
-  if (!rest.id && _id) {
-    rest.id = String(_id);
+  if (!doc) return { mapKey: null, record: doc };
+  const { _id, _mapKey, ...rest } = doc;
+  const mapKey = _mapKey ? String(_mapKey) : (_id !== undefined && _id !== null ? String(_id) : (rest.id ? String(rest.id) : null));
+  if (!rest.id && mapKey) {
+    rest.id = mapKey;
   }
-  return rest;
+  return { mapKey, record: rest };
 };
 
 const syncCollectionsFromMongo = async (db, store, keys) => {
   const seedIdsMap = captureSeedIds(store);
-  const persistedKeys = keys.filter((k) => ALL_PERSISTED_KEYS.includes(k));
+  const persistedKeys = Array.from(new Set(keys)).filter((k) => ALL_PERSISTED_KEYS.includes(k));
   if (persistedKeys.length === 0) return;
 
   await Promise.all(
@@ -163,14 +231,14 @@ const syncCollectionsFromMongo = async (db, store, keys) => {
           if (existing?.id) byId.set(existing.id, existing);
         }
         for (const rawDoc of docs) {
-          const clean = sanitizeMongoDoc(rawDoc);
-          if (clean?.id) byId.set(clean.id, clean);
+          const { record } = sanitizeMongoDoc(rawDoc);
+          if (record?.id) byId.set(record.id, record);
         }
         store.authAuditLogs = Array.from(byId.values());
         return;
       }
 
-      const targetMap = store[key];
+      const targetMap = getStoreMap(store, key);
       if (!(targetMap instanceof Map)) return;
 
       const seedIds = seedIdsMap[key] || new Set();
@@ -187,9 +255,9 @@ const syncCollectionsFromMongo = async (db, store, keys) => {
       }
 
       for (const rawDoc of docs) {
-        const clean = sanitizeMongoDoc(rawDoc);
-        if (clean?.id) {
-          targetMap.set(clean.id, clean);
+        const { mapKey, record } = sanitizeMongoDoc(rawDoc);
+        if (mapKey) {
+          targetMap.set(mapKey, record);
         }
       }
     })
@@ -197,7 +265,7 @@ const syncCollectionsFromMongo = async (db, store, keys) => {
 };
 
 const persistCollectionsToMongo = async (db, store, keys) => {
-  const persistedKeys = keys.filter((k) => ALL_PERSISTED_KEYS.includes(k));
+  const persistedKeys = Array.from(new Set(keys)).filter((k) => ALL_PERSISTED_KEYS.includes(k));
   if (persistedKeys.length === 0) return;
 
   await Promise.all(
@@ -221,19 +289,21 @@ const persistCollectionsToMongo = async (db, store, keys) => {
         return;
       }
 
-      const targetMap = store[key];
+      const targetMap = getStoreMap(store, key);
       if (!(targetMap instanceof Map)) return;
 
       const isSeeded = SEEDED_COLLECTIONS.has(key);
-      const allIds = [];
+      const allMapKeys = [];
       const ops = [];
 
-      for (const [id, record] of targetMap.entries()) {
-        allIds.push(id);
+      for (const [mapKey, record] of targetMap.entries()) {
+        const keyStr = String(mapKey);
+        allMapKeys.push(keyStr);
+        // Store composite/lookup Map key in _id while preserving the original entity record.id (e.g., UUID)
         ops.push({
           replaceOne: {
-            filter: { _id: id },
-            replacement: { _id: id, ...record, id },
+            filter: { _id: keyStr },
+            replacement: { _id: keyStr, ...record },
             upsert: true,
           },
         });
@@ -242,7 +312,7 @@ const persistCollectionsToMongo = async (db, store, keys) => {
       if (!isSeeded) {
         ops.push({
           deleteMany: {
-            filter: { _id: { $nin: allIds } },
+            filter: { _id: { $nin: allMapKeys } },
           },
         });
       }
@@ -273,7 +343,7 @@ export const runWithMongoSync = async (store, modelName, methodName, execFn) => 
 
 export const runTransactionWithMongoSync = async (store, execFn) => {
   if (!isMongoConfigured()) {
-    return execFn();
+    return execFn(store);
   }
 
   const coreTxKeys = [
@@ -290,9 +360,24 @@ export const runTransactionWithMongoSync = async (store, execFn) => {
 
   return enqueueMongoOp(async () => {
     const db = await getMongoDb();
+    const touchedKeys = new Set(coreTxKeys);
+
+    // Sync baseline core auth/profile collections first, then sync any domain collection accessed inside tx lazily if needed
     await syncCollectionsFromMongo(db, store, coreTxKeys);
-    const result = await execFn();
-    await persistCollectionsToMongo(db, store, coreTxKeys);
+
+    const txProxy = new Proxy(store, {
+      get(target, prop) {
+        if (typeof prop === 'string' && MODEL_TO_COLLECTIONS[prop]) {
+          for (const col of MODEL_TO_COLLECTIONS[prop]) {
+            touchedKeys.add(col);
+          }
+        }
+        return target[prop];
+      },
+    });
+
+    const result = await execFn(txProxy);
+    await persistCollectionsToMongo(db, store, Array.from(touchedKeys));
     return result;
   });
 };

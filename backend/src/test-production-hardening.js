@@ -1,5 +1,8 @@
 import http from 'node:http';
 import app from './app.js';
+import { initIsolatedTestEnv, loginWithOtp } from './utils/testAuthHelper.js';
+
+initIsolatedTestEnv();
 import logger, { sanitizeLogData } from './utils/logger.js';
 import cache from './utils/cache.js';
 import metricsService from './services/metrics.service.js';
@@ -93,12 +96,9 @@ const runSuite = async () => {
       });
     }
 
-    const adminLogin = await makeRequest('/api/v1/auth/login', {
-      method: 'POST',
-      body: JSON.stringify({
-        email: adminEmail,
-        password: 'Password123!',
-      }),
+    const adminLogin = await loginWithOtp(baseUrl, {
+      email: adminEmail,
+      password: 'Password123!',
     });
     const adminToken = adminLogin.data?.data?.tokens?.accessToken;
 

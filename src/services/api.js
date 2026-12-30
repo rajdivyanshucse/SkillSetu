@@ -130,6 +130,9 @@ class ApiClient {
     refresh: (data) => this.request('/auth/refresh', { method: 'POST', body: JSON.stringify(data) }),
     getMe: () => this.request('/auth/me'),
     logout: (data) => this.request('/auth/logout', { method: 'POST', body: JSON.stringify(data || {}) }),
+    changePassword: (data) => this.request('/auth/change-password', { method: 'POST', body: JSON.stringify(data) }),
+    getSessions: () => this.request('/auth/sessions'),
+    revokeSession: (sessionId) => this.request(`/auth/sessions/${sessionId}`, { method: 'DELETE' }),
   };
 
   // Profile APIs
@@ -183,6 +186,60 @@ class ApiClient {
       const q = new URLSearchParams(params).toString();
       return this.request(`/intelligence/demand/forecast${q ? `?${q}` : ''}`);
     },
+  };
+
+  // Capability Intelligence APIs (Phase 38)
+  capabilities = {
+    getIndividual: (params = {}) => {
+      const q = new URLSearchParams(params).toString();
+      return this.request(`/capabilities/individual${q ? `?${q}` : ''}`);
+    },
+    getEvidence: () => this.request('/capabilities/evidence'),
+    linkEvidence: (data) => this.request('/capabilities/evidence/link', { method: 'POST', body: JSON.stringify(data) }),
+    unlinkEvidence: (evidenceId) => this.request(`/capabilities/evidence/${evidenceId}`, { method: 'DELETE' }),
+  };
+
+  // Future Capability Intelligence APIs (Phase 39)
+  futureCapabilities = {
+    getRoleCapabilities: (roleId, params = {}) => {
+      const q = new URLSearchParams(params).toString();
+      return this.request(`/future-capabilities/roles/${roleId}${q ? `?${q}` : ''}`);
+    },
+    getRoleHorizon: (roleId, params = {}) => {
+      const q = new URLSearchParams(params).toString();
+      return this.request(`/future-capabilities/roles/${roleId}/horizon${q ? `?${q}` : ''}`);
+    },
+    getRoleGaps: (roleId) => this.request(`/future-capabilities/roles/${roleId}/gaps`),
+    getSkillDetail: (skillId, params = {}) => {
+      const q = new URLSearchParams(params).toString();
+      return this.request(`/future-capabilities/skills/${skillId}${q ? `?${q}` : ''}`);
+    },
+    getWorkforce: (params = {}) => {
+      const q = new URLSearchParams(params).toString();
+      return this.request(`/future-capabilities/workforce${q ? `?${q}` : ''}`);
+    },
+  };
+
+  // Adaptive Development Roadmaps APIs (Phase 40)
+  adaptiveRoadmaps = {
+    getActive: (params = {}) => {
+      const q = new URLSearchParams(params).toString();
+      return this.request(`/intelligence/roadmap/active${q ? `?${q}` : ''}`);
+    },
+    generate: (data = {}) => this.request('/intelligence/roadmap/generate', { method: 'POST', body: JSON.stringify(data) }),
+    reEvaluate: (roadmapId, data = {}) =>
+      this.request(
+        roadmapId ? `/intelligence/roadmap/${roadmapId}/re-evaluate` : '/intelligence/roadmap/re-evaluate',
+        { method: 'POST', body: JSON.stringify(data) }
+      ),
+    completeStage: (roadmapId, stageId, data = {}) =>
+      this.request(`/intelligence/roadmap/${roadmapId}/stages/${stageId}/complete`, {
+        method: 'PATCH',
+        body: JSON.stringify(data),
+      }),
+    getHistory: (roadmapId) =>
+      this.request(roadmapId ? `/intelligence/roadmap/${roadmapId}/history` : '/intelligence/roadmap/history'),
+    syncLegacy: (data) => this.request('/intelligence/roadmap/sync-legacy', { method: 'POST', body: JSON.stringify(data) }),
   };
 
   // Skills APIs (Phase 24 & Phase 25)
@@ -434,7 +491,16 @@ class ApiClient {
     getMetrics: () => this.request('/admin/metrics'),
     ingestion: {
       getSources: () => this.request('/admin/ingestion/sources'),
+      getSourcesSummary: () => this.request('/admin/ingestion/sources-summary'),
+      getSourceById: (sourceId) => this.request(`/admin/ingestion/sources/${sourceId}`),
+      checkSourceUpdate: (sourceId) => this.request(`/admin/ingestion/sources/${sourceId}/check-update`, { method: 'POST' }),
       createSource: (data) => this.request('/admin/ingestion/sources', { method: 'POST', body: JSON.stringify(data) }),
+      importOnet: (data = {}) => this.request('/admin/ingestion/onet/import', { method: 'POST', body: JSON.stringify(data) }),
+      importEsco: (data = {}) => this.request('/admin/ingestion/esco/import', { method: 'POST', body: JSON.stringify(data) }),
+      listTaxonomyMappings: (params = {}) => {
+        const q = new URLSearchParams(params).toString();
+        return this.request(`/admin/ingestion/taxonomy-mappings${q ? `?${q}` : ''}`);
+      },
       getDatasets: (params = {}) => {
         const q = new URLSearchParams(params).toString();
         return this.request(`/admin/ingestion/datasets${q ? `?${q}` : ''}`);
@@ -461,7 +527,7 @@ class ApiClient {
   // System Health
   health = {
     getHealth: () => this.request('/health'),
-    getReadiness: () => this.request('/ready'),
+    getReadiness: () => this.request('/health/ready'),
   };
 
   // AI & NLP Intelligence APIs (Phase 23 & Phase 24)

@@ -130,8 +130,12 @@ export const ExecutiveIntelligencePage = () => {
           }
         }
 
-        if (recsRes.status === 'fulfilled' && recsRes.value?.data?.recommendations) {
-          const recs = recsRes.value.data.recommendations.slice(0, 3).map((r) => ({
+        const liveRecs =
+          recsRes.status === 'fulfilled'
+            ? (recsRes.value?.recommendations || recsRes.value?.data?.recommendations || [])
+            : [];
+        if (liveRecs.length > 0) {
+          const recs = liveRecs.slice(0, 3).map((r) => ({
             id: r.id,
             type: r.type || 'RECOMMENDATION',
             title: r.title || r.name,

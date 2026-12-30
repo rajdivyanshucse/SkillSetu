@@ -198,49 +198,119 @@ export const RecommendationsIntelligencePage = () => {
   const [selectedCategory, setSelectedCategory] = useState('ALL');
   const [selectedPriority, setSelectedPriority] = useState('ALL');
   const [explainingRec, setExplainingRec] = useState(null);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [updatingId, setUpdatingId] = useState(null);
+  const [isLiveSource, setIsLiveSource] = useState(false);
+
+  const mapBackendRec = (r, idx) => ({
+    id: r.id || `rec-live-${idx}`,
+    category: r.category || 'SKILL',
+    type: r.type || 'RECOMMENDATION',
+    title: r.title || r.name,
+    priority: r.priority || 'HIGH',
+    score: Math.round(r.score || 85),
+    confidence: r.confidence || 0.90,
+    status: r.status || 'NEW',
+    targetSkill: r.targetSkill || 'Core Competency',
+    targetRole: r.targetRole || 'Backend Engineer',
+    rationale: r.evidence?.rationale || r.description || 'Calculated from deterministic multi-signal recommendation engine.',
+    weights: r.weights || DEFAULT_RECOMMENDATIONS[0].weights,
+    signals: r.signals || DEFAULT_RECOMMENDATIONS[0].signals,
+    actionLabel: r.actionLabel || 'Take Action',
+  });
 
   useEffect(() => {
+    let isMounted = true;
     const fetchLiveRecs = async () => {
+      if (!api.getToken()) {
+        setLoading(false);
+        return;
+      }
+      setLoading(true);
       try {
-        if (api.recommendations?.getRecommendations) {
-          const res = await api.recommendations.getRecommendations();
-          if (res?.data?.recommendations && res.data.recommendations.length > 0) {
-            const mapped = res.data.recommendations.map((r, idx) => ({
-              id: r.id || `rec-live-${idx}`,
-              category: r.category || 'SKILL',
-              type: r.type || 'RECOMMENDATION',
-              title: r.title || r.name,
-              priority: r.priority || 'HIGH',
-              score: Math.round(r.score || 85),
-              confidence: r.confidence || 0.90,
-              status: r.status || 'ACTIVE',
-              targetSkill: r.targetSkill || 'Core Competency',
-              targetRole: r.targetRole || 'Backend Engineer',
-              rationale: r.evidence?.rationale || r.description || 'Calculated from deterministic multi-signal recommendation engine.',
-              weights: r.weights || DEFAULT_RECOMMENDATIONS[0].weights,
-              signals: r.signals || DEFAULT_RECOMMENDATIONS[0].signals,
-              actionLabel: r.actionLabel || 'Take Action'
-            }));
-            setRecommendations(mapped);
+        const res = await api.recommendations.getRecommendations();
+        if (!isMounted) return;
+        const rows = res?.recommendations || res?.data?.recommendations || [];
+        if (rows.length > 0) {
+          setRecommendations(rows.map(mapBackendRec));
+          setIsLiveSource(true);
+        } else {
+          // Auto-generate recommendations for newly registered users with none persisted yet
+          const genRes = await api.recommendations.generateRecommendations().catch(() => null);
+          const generated = genRes?.recommendations || genRes?.data?.recommendations || [];
+          if (isMounted && generated.length > 0) {
+            setRecommendations(generated.map(mapBackendRec));
+            setIsLiveSource(true);
           }
         }
       } catch (err) {
         console.info('[Recommendations] Using deterministic recommendation baseline');
+      } finally {
+        if (isMounted) setLoading(false);
       }
     };
     fetchLiveRecs();
+    return () => {
+      isMounted = false;
+    };
   }, []);
 
-  const handleStatusChange = (id, newStatus) => {
+  const handleRefreshRecommendations = async () => {
+    setLoading(true);
+    try {
+      const genRes = await api.recommendations.generateRecommendations({ forceRefresh: true });
+      const generated = genRes?.recommendations || genRes?.data?.recommendations || [];
+      if (generated.length > 0) {
+        setRecommendations(generated.map(mapBackendRec));
+        setIsLiveSource(true);
+      }
+      addToast({
+        title: 'Recommendations Recalculated',
+        message: 'Synthesized updated recommendations from your live profile and demand telemetry.',
+        type: 'success',
+      });
+    } catch (err) {
+      addToast({
+        title: 'Refresh Unavailable',
+        message: err.message || 'Unable to generate live recommendations right now.',
+        type: 'warning',
+      });
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleStatusChange = async (id, newStatus) => {
+    const previous = recommendations;
+    setUpdatingId(id);
     setRecommendations((prev) =>
       prev.map((rec) => (rec.id === id ? { ...rec, status: newStatus } : rec))
     );
-    addToast({
-      title: `Recommendation ${newStatus.toLowerCase()}`,
-      message: `The recommendation status was updated to ${newStatus}.`,
-      type: newStatus === 'ACCEPTED' ? 'success' : newStatus === 'COMPLETED' ? 'success' : 'info'
-    });
+
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
+    try {
+      if (isUuid && api.getToken()) {
+        if (newStatus === 'DISMISSED') {
+          await api.recommendations.dismissRecommendation(id, 'NOT_RELEVANT');
+        } else {
+          await api.recommendations.updateRecommendationStatus(id, newStatus);
+        }
+      }
+      addToast({
+        title: `Recommendation ${newStatus.toLowerCase()}`,
+        message: `The recommendation status was updated to ${newStatus}.`,
+        type: newStatus === 'ACCEPTED' || newStatus === 'COMPLETED' ? 'success' : 'info',
+      });
+    } catch (err) {
+      setRecommendations(previous);
+      addToast({
+        title: 'Status Update Failed',
+        message: err.message || 'Could not persist recommendation status.',
+        type: 'danger',
+      });
+    } finally {
+      setUpdatingId(null);
+    }
   };
 
   const filtered = recommendations.filter((r) => {
@@ -293,6 +363,15 @@ export const RecommendationsIntelligencePage = () => {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={loading}
+              onClick={handleRefreshRecommendations}
+              leftIcon={<RotateCcw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />}
+            >
+              {loading ? 'Syncing...' : isLiveSource ? 'Recalculate' : 'Generate Live'}
+            </Button>
             <Button
               variant="outline"
               size="sm"
@@ -423,11 +502,12 @@ export const RecommendationsIntelligencePage = () => {
                   </button>
 
                   <div className="flex items-center gap-2 self-end">
-                    {rec.status === 'ACTIVE' && (
+                    {(rec.status === 'ACTIVE' || rec.status === 'NEW' || rec.status === 'VIEWED') && (
                       <>
                         <Button
                           variant="outline"
                           size="xs"
+                          disabled={updatingId === rec.id}
                           onClick={() => handleStatusChange(rec.id, 'DISMISSED')}
                         >
                           Dismiss
@@ -435,6 +515,7 @@ export const RecommendationsIntelligencePage = () => {
                         <Button
                           variant="primary"
                           size="xs"
+                          disabled={updatingId === rec.id}
                           onClick={() => handleStatusChange(rec.id, 'ACCEPTED')}
                           rightIcon={<Check className="w-3.5 h-3.5" />}
                         >
@@ -443,10 +524,11 @@ export const RecommendationsIntelligencePage = () => {
                       </>
                     )}
 
-                    {rec.status === 'ACCEPTED' && (
+                    {(rec.status === 'ACCEPTED' || rec.status === 'IN_PROGRESS') && (
                       <Button
                         variant="primary"
                         size="xs"
+                        disabled={updatingId === rec.id}
                         onClick={() => handleStatusChange(rec.id, 'COMPLETED')}
                         rightIcon={<CheckCircle2 className="w-3.5 h-3.5" />}
                       >
@@ -454,11 +536,12 @@ export const RecommendationsIntelligencePage = () => {
                       </Button>
                     )}
 
-                    {rec.status !== 'ACTIVE' && (
+                    {rec.status !== 'ACTIVE' && rec.status !== 'NEW' && rec.status !== 'VIEWED' && (
                       <Button
                         variant="ghost"
                         size="xs"
-                        onClick={() => handleStatusChange(rec.id, 'ACTIVE')}
+                        disabled={updatingId === rec.id}
+                        onClick={() => handleStatusChange(rec.id, 'VIEWED')}
                         leftIcon={<RotateCcw className="w-3 h-3" />}
                       >
                         Reset Status

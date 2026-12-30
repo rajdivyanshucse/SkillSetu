@@ -1,6 +1,9 @@
 import http from 'node:http';
 import app from './app.js';
 import prisma from './config/db.js';
+import { initIsolatedTestEnv, loginWithOtp } from './utils/testAuthHelper.js';
+
+initIsolatedTestEnv();
 import { sourceRegistryService, SOURCE_CATEGORIES, DATASET_VERSION_STATUS } from './services/ingestion/sourceRegistry.service.js';
 import { normalizationService, MATCH_METHOD, NORMALIZATION_STATUS } from './services/ingestion/normalization.service.js';
 import { validationService, QUARANTINE_REASONS } from './services/ingestion/validation.service.js';
@@ -96,12 +99,9 @@ const runSuite = async () => {
       });
     }
 
-    const adminLogin = await makeRequest('/api/v1/auth/login', {
-      method: 'POST',
-      body: JSON.stringify({
-        email: adminEmail,
-        password,
-      }),
+    const adminLogin = await loginWithOtp(baseUrl, {
+      email: adminEmail,
+      password,
     });
 
     const adminToken = adminLogin.data?.data?.tokens?.accessToken;

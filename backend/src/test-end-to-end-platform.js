@@ -15,6 +15,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import app from './app.js';
 import prisma from './config/db.js';
+import { initIsolatedTestEnv } from './utils/testAuthHelper.js';
+
+initIsolatedTestEnv();
 import { aiClient } from './services/aiClient.service.js';
 import { embeddingService } from './services/embedding.service.js';
 import { sourceRegistryService } from './services/ingestion/sourceRegistry.service.js';

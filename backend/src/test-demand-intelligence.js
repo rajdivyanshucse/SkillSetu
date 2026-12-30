@@ -11,6 +11,9 @@ import app from './app.js';
 import env from './config/env.js';
 import aiClient from './services/aiClient.service.js';
 import prisma from './config/db.js';
+import { initIsolatedTestEnv, loginWithOtp } from './utils/testAuthHelper.js';
+
+initIsolatedTestEnv();
 import DemandIntelligenceService from './services/demandIntelligence.service.js';
 import DemandForecastService from './services/demandForecast.service.js';
 
@@ -149,12 +152,9 @@ async function runTests() {
     await prisma.user.update({ where: { id: adminUserId }, data: { role: 'ADMIN' } });
   }
 
-  const adminLogin = await makeRequest('/auth/login', {
-    method: 'POST',
-    body: JSON.stringify({
-      email: adminEmail,
-      password: 'Password123!',
-    }),
+  const adminLogin = await loginWithOtp(baseUrl, {
+    email: adminEmail,
+    password: 'Password123!',
   });
   const adminToken = adminLogin.body?.data?.tokens?.accessToken;
 

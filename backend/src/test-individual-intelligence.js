@@ -8,6 +8,9 @@
 import http from 'node:http';
 import app from './app.js';
 import prisma from './config/db.js';
+import { initIsolatedTestEnv } from './utils/testAuthHelper.js';
+
+initIsolatedTestEnv();
 
 let server;
 let baseUrl;

@@ -220,6 +220,7 @@ export const register = async ({
     metadata: { accountType: createdUser.accountType },
   });
 
+  const showDevTokens = !env.isProduction && (env.isDevelopment || (env.isTest && env.authDevShowOtp));
   return {
     user: sanitizeUser(createdUser),
     tokens: {
@@ -229,7 +230,7 @@ export const register = async ({
     },
     sessionId: sessionData.sessionId,
     requiresVerification: true,
-    ...(env.isDevelopment && { devVerificationToken: verificationInfo.rawToken }),
+    ...(showDevTokens && { devVerificationToken: verificationInfo.rawToken }),
     ...(otpResult?.devOtp && { devOtp: otpResult.devOtp }),
   };
 };

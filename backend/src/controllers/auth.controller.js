@@ -282,10 +282,11 @@ export const requestEmailVerification = async (req, res, next) => {
 
     const tokenInfo = await emailVerificationService.createVerificationToken(targetUserId);
 
+    const showDevTokens = !env.isProduction && (env.isDevelopment || (env.isTest && env.authDevShowOtp));
     return sendSuccess(res, {
       statusCode: 200,
       message: genericResponse.message,
-      ...(env.isDevelopment && { data: { devVerificationToken: tokenInfo.rawToken } }),
+      ...(showDevTokens && { data: { devVerificationToken: tokenInfo.rawToken } }),
     });
   } catch (error) {
     return next(error);

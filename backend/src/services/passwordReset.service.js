@@ -70,9 +70,10 @@ export const requestPasswordReset = async (email, { ipAddress = null, userAgent 
     metadata: { email: user.email },
   });
 
+  const showDevTokens = !env.isProduction && (env.isDevelopment || (env.isTest && env.authDevShowOtp));
   return {
     ...genericResponse,
-    ...(env.isDevelopment && { devResetToken: rawToken }),
+    ...(showDevTokens && { devResetToken: rawToken }),
     ...(otpResult?.devOtp && { devOtp: otpResult.devOtp }),
   };
 };

@@ -35,6 +35,9 @@ import env from './config/env.js';
 import aiClient from './services/aiClient.service.js';
 import embeddingService from './services/embedding.service.js';
 import prisma from './config/db.js';
+import { initIsolatedTestEnv, loginWithOtp } from './utils/testAuthHelper.js';
+
+initIsolatedTestEnv();
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -185,12 +188,9 @@ async function runTests() {
   if (adminUserId) {
     await prisma.user.update({ where: { id: adminUserId }, data: { role: 'ADMIN' } });
   }
-  const loginAdminRes = await makeRequest('/auth/login', {
-    method: 'POST',
-    body: JSON.stringify({
-      email: adminEmail,
-      password: 'Password123!',
-    }),
+  const loginAdminRes = await loginWithOtp(baseUrl, {
+    email: adminEmail,
+    password: 'Password123!',
   });
   const adminToken = loginAdminRes.body?.data?.tokens?.accessToken;
 

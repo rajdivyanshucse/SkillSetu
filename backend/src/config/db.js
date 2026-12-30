@@ -56,7 +56,7 @@ class MemoryStore {
     this.learningPaths = new Map();
     this.learningModules = new Map();
     this.learningResources = new Map();
-    this.learningProgress = new Map();
+    this.learningProgressStore = new Map();
     this.authSessions = new Map();
     this.emailVerificationTokens = new Map();
     this.passwordResetTokens = new Map();
@@ -1891,8 +1891,19 @@ class MemoryStore {
     },
   };
 
-  // Model: LearningProgress
+  // Model: LearningProgress (Unified Phase 21/38 handler)
   learningProgress = {
+    _format: (lp, include) => {
+      const clone = { ...lp };
+      if (include?.resource && lp.resourceId) {
+        const res = this.learningResources.get(lp.resourceId);
+        clone.resource = res ? { ...res, skill: res.skillId ? this.skills.get(res.skillId) || null : null } : null;
+      }
+      if (include?.path && lp.pathId) {
+        clone.path = this.learningPaths.get(lp.pathId) || null;
+      }
+      return clone;
+    },
     create: async ({ data, include }) => {
       const id = data.id || this.uuid();
       const record = {
@@ -1900,47 +1911,70 @@ class MemoryStore {
         userId: data.userId,
         pathId: data.pathId || null,
         resourceId: data.resourceId || null,
+        moduleId: data.moduleId || null,
         status: data.status || 'IN_PROGRESS',
-        progressPct: data.progressPct || 0,
+        progressPct: data.progressPct ?? 0,
         completedAt: data.completedAt ? new Date(data.completedAt) : null,
         createdAt: new Date(),
         updatedAt: new Date(),
       };
-      this.learningProgress.set(id, record);
-      const clone = { ...record };
-      if (include?.resource && record.resourceId) {
-        const res = this.learningResources.get(record.resourceId);
-        clone.resource = res ? { ...res, skill: res.skillId ? this.skills.get(res.skillId) || null : null } : null;
+      this.learningProgressStore.set(id, record);
+      return this.learningProgress._format(record, include);
+    },
+    findUnique: async ({ where = {}, include } = {}) => {
+      if (where.id && this.learningProgressStore.has(where.id)) {
+        return this.learningProgress._format(this.learningProgressStore.get(where.id), include);
       }
-      return clone;
+      return null;
     },
     findFirst: async ({ where = {}, include } = {}) => {
-      for (const lp of this.learningProgress.values()) {
+      for (const lp of this.learningProgressStore.values()) {
         if (where.id && lp.id !== where.id) continue;
         if (where.userId && lp.userId !== where.userId) continue;
+        if (where.pathId && lp.pathId !== where.pathId) continue;
         if (where.resourceId && lp.resourceId !== where.resourceId) continue;
-        const clone = { ...lp };
-        if (include?.resource && lp.resourceId) {
-          const res = this.learningResources.get(lp.resourceId);
-          clone.resource = res ? { ...res, skill: res.skillId ? this.skills.get(res.skillId) || null : null } : null;
-        }
-        return clone;
+        if (where.moduleId && lp.moduleId !== where.moduleId) continue;
+        return this.learningProgress._format(lp, include);
       }
       return null;
     },
     findMany: async ({ where = {}, include } = {}) => {
-      let list = Array.from(this.learningProgress.values());
+      let list = Array.from(this.learningProgressStore.values());
       if (where.userId) list = list.filter((lp) => lp.userId === where.userId);
       if (where.pathId) list = list.filter((lp) => lp.pathId === where.pathId);
       if (where.resourceId) list = list.filter((lp) => lp.resourceId === where.resourceId);
-      return list.map((lp) => {
-        const clone = { ...lp };
-        if (include?.resource && lp.resourceId) {
-          const res = this.learningResources.get(lp.resourceId);
-          clone.resource = res ? { ...res, skill: res.skillId ? this.skills.get(res.skillId) || null : null } : null;
-        }
-        return clone;
+      if (where.moduleId) list = list.filter((lp) => lp.moduleId === where.moduleId);
+      return list.map((lp) => this.learningProgress._format(lp, include));
+    },
+    update: async ({ where = {}, data = {}, include } = {}) => {
+      let target = where.id ? this.learningProgressStore.get(where.id) : null;
+      if (!target && where.userId) {
+        target = await this.learningProgress.findFirst({ where });
+      }
+      if (!target) throw new Error('LearningProgress record not found for update');
+      const updated = {
+        ...target,
+        ...data,
+        ...(data.completedAt !== undefined && { completedAt: data.completedAt ? new Date(data.completedAt) : null }),
+        updatedAt: new Date(),
+      };
+      this.learningProgressStore.set(updated.id, updated);
+      return this.learningProgress._format(updated, include);
+    },
+    upsert: async ({ where = {}, update = {}, create = {}, include } = {}) => {
+      const existing = await this.learningProgress.findFirst({
+        where: where.id ? { id: where.id } : where,
       });
+      if (existing) {
+        return this.learningProgress.update({ where: { id: existing.id }, data: update, include });
+      }
+      return this.learningProgress.create({ data: create, include });
+    },
+    delete: async ({ where = {} } = {}) => {
+      const target = where.id ? this.learningProgressStore.get(where.id) : await this.learningProgress.findFirst({ where });
+      if (!target) throw new Error('LearningProgress record not found for delete');
+      this.learningProgressStore.delete(target.id);
+      return target;
     },
   };
 
@@ -3058,30 +3092,6 @@ class MemoryStore {
     findMany: async ({ where = {} } = {}) => {
       let list = Array.from(this.learningModules.values());
       if (where.pathId) list = list.filter((m) => m.pathId === where.pathId);
-      return list;
-    },
-  };
-
-  // Model: LearningProgress
-  learningProgress = {
-    create: async ({ data }) => {
-      const id = data.id || this.uuid();
-      const record = {
-        id,
-        userId: data.userId,
-        pathId: data.pathId || null,
-        moduleId: data.moduleId || null,
-        progressPct: data.progressPct || 0,
-        status: data.status || 'IN_PROGRESS',
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      };
-      this.learningProgress.set(`${data.userId}_${data.pathId || data.moduleId}`, record);
-      return record;
-    },
-    findMany: async ({ where = {} } = {}) => {
-      let list = Array.from(this.learningProgress.values());
-      if (where.userId) list = list.filter((lp) => lp.userId === where.userId);
       return list;
     },
   };
@@ -4698,14 +4708,18 @@ const memoryStore = new MemoryStore();
  * and falls back gracefully to in-memory store when local Postgres is unreachable.
  */
 function createSmartDbClient(realClient, fallbackStore) {
+  const hasValidPostgresUrl = /^postgres(ql)?:\/\//i.test(env.databaseUrl);
   const isLoopbackPostgresUrl =
-    !env.databaseUrl ||
+    !hasValidPostgresUrl ||
     env.databaseUrl.includes('localhost') ||
     env.databaseUrl.includes('127.0.0.1');
   const preferMongoDirectly = Boolean(env.mongodbUri) && isLoopbackPostgresUrl;
   const isVercelLoopbackDb = Boolean(process.env.VERCEL) && isLoopbackPostgresUrl;
 
-  let isPostgresAvailable = isVercelLoopbackDb || preferMongoDirectly ? false : null;
+  let isPostgresAvailable =
+    !hasValidPostgresUrl || isVercelLoopbackDb || preferMongoDirectly || (env.isProduction && isLoopbackPostgresUrl)
+      ? false
+      : null;
   let hasWarnedProductionMemoryFallback = false;
 
   const warnProductionMemoryFallbackOnce = () => {
@@ -4764,7 +4778,9 @@ function createSmartDbClient(realClient, fallbackStore) {
     $transaction: async (fn) => {
       const runFallbackTx = () => {
         if (isMongoConfigured()) {
-          return runTransactionWithMongoSync(fallbackStore, () => fallbackStore.$transaction(fn));
+          return runTransactionWithMongoSync(fallbackStore, (txStore) =>
+            typeof fn === 'function' ? fn(txStore) : fallbackStore.$transaction(fn)
+          );
         }
         return fallbackStore.$transaction(fn);
       };
@@ -4789,7 +4805,32 @@ function createSmartDbClient(realClient, fallbackStore) {
       }
     },
     $queryRaw: async (...args) => {
-      return realClient.$queryRaw(...args);
+      if (isPostgresAvailable === false) {
+        const sqlText = Array.isArray(args[0]) ? args[0].join('') : String(args[0] || '');
+        if (/SELECT\s+1/i.test(sqlText)) {
+          return [{ health_check: 1 }];
+        }
+        return [];
+      }
+      try {
+        const res = await realClient.$queryRaw(...args);
+        isPostgresAvailable = true;
+        return res;
+      } catch (err) {
+        if (
+          err.name === 'PrismaClientInitializationError' ||
+          err.message?.includes("Can't reach database server") ||
+          err.code === 'P1001'
+        ) {
+          isPostgresAvailable = false;
+          const sqlText = Array.isArray(args[0]) ? args[0].join('') : String(args[0] || '');
+          if (/SELECT\s+1/i.test(sqlText)) {
+            return [{ health_check: 1 }];
+          }
+          return [];
+        }
+        throw err;
+      }
     },
   };
 
@@ -4870,8 +4911,9 @@ export const prisma = createSmartDbClient(rawPrisma, memoryStore);
  * @returns {Promise<{ status: string, latencyMs?: number, error?: string }>}
  */
 export const checkDbConnection = async () => {
+  const hasValidPostgresUrl = /^postgres(ql)?:\/\//i.test(env.databaseUrl);
   const isLoopbackPostgresUrl =
-    !env.databaseUrl ||
+    !hasValidPostgresUrl ||
     env.databaseUrl.includes('localhost') ||
     env.databaseUrl.includes('127.0.0.1');
 
@@ -4883,7 +4925,7 @@ export const checkDbConnection = async () => {
     };
   }
 
-  if (!env.databaseUrl || (isLoopbackPostgresUrl && (env.isProduction || process.env.VERCEL))) {
+  if (!hasValidPostgresUrl || (isLoopbackPostgresUrl && (env.isProduction || process.env.VERCEL))) {
     if (env.mongodbUri) {
       const mongoHealth = await checkMongoConnection();
       return {
