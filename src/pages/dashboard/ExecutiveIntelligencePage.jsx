@@ -18,6 +18,7 @@ import {
   FileSpreadsheet,
   Activity,
   Award,
+  ShieldCheck,
   BookOpen,
   Briefcase
 } from 'lucide-react';

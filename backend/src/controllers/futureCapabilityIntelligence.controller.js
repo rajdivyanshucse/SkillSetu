@@ -1,5 +1,6 @@
 import { FutureCapabilityIntelligenceService } from '../services/futureCapabilityIntelligence.service.js';
 import { sendSuccess } from '../utils/apiResponse.js';
+import { ApiError } from '../utils/apiError.js';
 
 export const getRoleFutureCapabilities = async (req, res, next) => {
   try {
@@ -88,7 +89,12 @@ export const getSkillFutureCapabilityDetail = async (req, res, next) => {
 
 export const getWorkforceFutureCapabilities = async (req, res, next) => {
   try {
-    const organizationId = req.user?.organizationId || req.query.organizationId || 'org-demo-1';
+    const organizationId = req.organization?.id;
+    if (!organizationId) {
+      return next(
+        ApiError.forbidden('Verified organization membership context is required', 'FORBIDDEN_ORGANIZATION_ACCESS')
+      );
+    }
     const data = await FutureCapabilityIntelligenceService.getWorkforceFutureCapabilities(organizationId, req.query);
 
     return sendSuccess(res, {

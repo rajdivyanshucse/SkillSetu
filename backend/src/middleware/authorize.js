@@ -33,7 +33,7 @@ export const requireAccountType = (...allowedAccountTypes) => {
 };
 
 /**
- * Restrict access based on user role or membership role.
+ * Restrict access based on platform user role (never elevated via organization membership).
  * @param  {...string} allowedRoles
  */
 export const requireRole = (...allowedRoles) => {
@@ -43,28 +43,18 @@ export const requireRole = (...allowedRoles) => {
     }
 
     const normalizedAllowed = allowedRoles.map((r) => r.toUpperCase());
+    const userRole = (req.user.role || '').toUpperCase();
 
-    // Check user role field
-    if (req.user.role && normalizedAllowed.includes(req.user.role.toUpperCase())) {
+    // Check explicit platform user role
+    if (userRole && normalizedAllowed.includes(userRole)) {
       return next();
     }
 
-    // Check JWT payload role
-    if (req.tokenPayload?.role && normalizedAllowed.includes(req.tokenPayload.role.toUpperCase())) {
-      return next();
-    }
-
-    // Check if user's account type matches
-    if (normalizedAllowed.includes(req.user.accountType.toUpperCase())) {
-      return next();
-    }
-
-    // Check organization membership roles
-    const hasOrgRole = req.user.organizationMemberships?.some(
-      (m) => m.status === 'ACTIVE' && normalizedAllowed.includes(m.role.toUpperCase())
-    );
-
-    if (hasOrgRole) {
+    // Allow accountType checks only when non-ADMIN accountType names are explicitly listed
+    if (
+      req.user.accountType &&
+      normalizedAllowed.includes(req.user.accountType.toUpperCase())
+    ) {
       return next();
     }
 
@@ -75,6 +65,22 @@ export const requireRole = (...allowedRoles) => {
       )
     );
   };
+};
+
+/**
+ * Restrict access exclusively to explicitly provisioned platform administrators (User.role === 'ADMIN').
+ */
+export const requirePlatformAdmin = (req, res, next) => {
+  if (!req.user) {
+    return next(ApiError.unauthorized('Authentication is required', 'UNAUTHENTICATED'));
+  }
+  const role = String(req.user.role || '').toUpperCase();
+  if (role !== 'ADMIN') {
+    return next(
+      ApiError.forbidden('Access denied. Platform administrator privileges required.', 'FORBIDDEN_ADMIN_ACCESS')
+    );
+  }
+  return next();
 };
 
 /**
@@ -193,5 +199,6 @@ export const requireOrganizationAccess = (arg1 = 'Viewer', arg2 = null) => {
 export default {
   requireAccountType,
   requireRole,
+  requirePlatformAdmin,
   requireOrganizationAccess,
 };

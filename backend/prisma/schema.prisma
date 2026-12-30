@@ -20,6 +20,11 @@ enum AccountType {
   ORGANIZATION
 }
 
+enum UserRole {
+  USER
+  ADMIN
+}
+
 enum UserStatus {
   ACTIVE
   INACTIVE
@@ -90,6 +95,7 @@ model User {
   email               String      @unique
   passwordHash        String?     // Nullable for accounts that initially onboard or use external auth
   accountType         AccountType @default(INDIVIDUAL)
+  role                UserRole    @default(USER)
   status              UserStatus  @default(ACTIVE)
   emailVerified       Boolean     @default(false)
   emailVerifiedAt     DateTime?

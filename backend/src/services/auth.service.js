@@ -20,7 +20,10 @@ const SEEDED_DEMO_EMAILS = new Set([
 const sanitizeUser = (user) => {
   if (!user) return null;
   const { passwordHash, failedLoginAttempts, lockedUntil, ...safeUser } = user;
-  return safeUser;
+  return {
+    ...safeUser,
+    role: safeUser.role || 'USER',
+  };
 };
 
 /**
@@ -143,6 +146,7 @@ export const register = async ({
           email: normalizedEmail,
           passwordHash,
           accountType,
+          role: 'USER',
           status: 'ACTIVE',
           emailVerified: false,
         },

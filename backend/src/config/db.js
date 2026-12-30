@@ -792,6 +792,7 @@ class MemoryStore {
         email: data.email,
         passwordHash: data.passwordHash || null,
         accountType: data.accountType || 'INDIVIDUAL',
+        role: data.role || 'USER',
         status: data.status || 'ACTIVE',
         emailVerified: data.emailVerified || false,
         emailVerifiedAt: data.emailVerifiedAt || null,
@@ -853,7 +854,7 @@ class MemoryStore {
   };
 
   _formatUser(u, include = {}, select = null) {
-    const clone = { ...u };
+    const clone = { ...u, role: u.role || 'USER' };
     if (include?.profile || select?.profile) {
       clone.profile = this._formatProfile(this.individualProfiles.get(u.id) || null, include?.profile?.include || select?.profile?.select || select?.profile?.include);
     }
@@ -4705,10 +4706,21 @@ function createSmartDbClient(realClient, fallbackStore) {
   const isVercelLoopbackDb = Boolean(process.env.VERCEL) && isLoopbackPostgresUrl;
 
   let isPostgresAvailable = isVercelLoopbackDb || preferMongoDirectly ? false : null;
+  let hasWarnedProductionMemoryFallback = false;
+
+  const warnProductionMemoryFallbackOnce = () => {
+    if (env.isProduction && !isMongoConfigured() && !hasWarnedProductionMemoryFallback) {
+      hasWarnedProductionMemoryFallback = true;
+      console.warn(
+        '[DB] Production database is not configured or unreachable; ephemeral MemoryStore is active and data will not persist across restarts or serverless invocations.'
+      );
+    }
+  };
 
   const wrapModelMethod = (modelName, methodName) => {
     return async (...args) => {
       const invokeFallback = async () => {
+        warnProductionMemoryFallbackOnce();
         const execFallback = async () => {
           if (fallbackStore[modelName]?.[methodName]) {
             return fallbackStore[modelName][methodName](...args);
@@ -4864,17 +4876,26 @@ export const checkDbConnection = async () => {
     env.databaseUrl.includes('127.0.0.1');
 
   if (env.mongodbUri && isLoopbackPostgresUrl) {
-    return checkMongoConnection();
+    const mongoHealth = await checkMongoConnection();
+    return {
+      ...mongoHealth,
+      persistence: mongoHealth.status === 'connected' ? 'persistent' : 'ephemeral_memory',
+    };
   }
 
-  if (!env.databaseUrl) {
+  if (!env.databaseUrl || (isLoopbackPostgresUrl && (env.isProduction || process.env.VERCEL))) {
     if (env.mongodbUri) {
-      return checkMongoConnection();
+      const mongoHealth = await checkMongoConnection();
+      return {
+        ...mongoHealth,
+        persistence: mongoHealth.status === 'connected' ? 'persistent' : 'ephemeral_memory',
+      };
     }
     return {
       provider: 'postgresql',
       status: 'unconfigured',
-      message: 'DATABASE_URL or MONGODB_URI is not configured in environment',
+      persistence: 'ephemeral_memory',
+      message: 'No persistent production database is configured (set MONGODB_URI or managed DATABASE_URL)',
     };
   }
 
@@ -4887,15 +4908,21 @@ export const checkDbConnection = async () => {
     return {
       provider: 'postgresql',
       status: 'connected',
+      persistence: 'persistent',
       latencyMs,
     };
   } catch (error) {
     if (env.mongodbUri) {
-      return checkMongoConnection();
+      const mongoHealth = await checkMongoConnection();
+      return {
+        ...mongoHealth,
+        persistence: mongoHealth.status === 'connected' ? 'persistent' : 'ephemeral_memory',
+      };
     }
     return {
       provider: 'postgresql',
       status: 'disconnected',
+      persistence: 'ephemeral_memory',
       error: error.message || 'Unable to establish database connection',
     };
   }

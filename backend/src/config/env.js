@@ -23,7 +23,7 @@ const env = {
   databaseUrl: (process.env.DATABASE_URL || '').replace(/^["']|["']$/g, '').trim(),
   mongodbUri: (process.env.MONGODB_URI || process.env.MONGO_URI || '').replace(/^["']|["']$/g, '').trim(),
   mongodbDbName: (process.env.MONGODB_DB_NAME || '').replace(/^["']|["']$/g, '').trim(),
-  
+
   // JWT & Auth Configuration
   jwt: {
     accessSecret: process.env.JWT_ACCESS_SECRET || 'skillsetu_jwt_access_fallback_secret_key_2026',
@@ -56,7 +56,7 @@ const env = {
 
   // OTP Configuration
   otp: {
-    expiresMinutes: Number.parseInt(process.env.OTP_EXPIRES_MINUTES || '10', 10),
+    expiresMinutes: Number.parseInt(process.env.OTP_EXPIRES_MINUTES || process.env.OTP_EXPIRY_MINUTES || '10', 10),
     maxAttempts: Number.parseInt(process.env.OTP_MAX_ATTEMPTS || '5', 10),
     resendCooldownSeconds: Number.parseInt(process.env.OTP_RESEND_COOLDOWN_SECONDS || '60', 10),
   },

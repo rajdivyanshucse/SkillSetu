@@ -30,8 +30,9 @@ export const getSystemHealth = async () => {
     };
   }
 
-  // System overall health classification
-  const isHealthy = dbHealth.status === 'connected' || dbHealth.status === 'in-memory-fallback' || env.isDevelopment || env.isTest;
+  // System overall health classification: production requires a real connected DB (never silent MemoryStore)
+  const isDbPersistent = dbHealth.status === 'connected';
+  const isHealthy = isDbPersistent || (!env.isProduction && (env.isDevelopment || env.isTest));
 
   return {
     status: isHealthy ? 'healthy' : 'degraded',
@@ -46,10 +47,13 @@ export const getSystemHealth = async () => {
     database: {
       provider: dbHealth.provider || 'postgresql',
       status: dbHealth.status,
+      persistent: isDbPersistent,
+      persistenceMode: isDbPersistent ? (dbHealth.provider || 'database') : 'ephemeral_memory',
       ...(dbHealth.latencyMs !== undefined && { latencyMs: dbHealth.latencyMs }),
+      ...(dbHealth.message && { message: dbHealth.message }),
       ...(dbHealth.error && { message: dbHealth.error }),
       pgvector: {
-        available: (dbHealth.provider || 'postgresql') === 'postgresql',
+        available: (dbHealth.provider || 'postgresql') === 'postgresql' && isDbPersistent,
         dimension: 384,
       },
     },
@@ -76,7 +80,8 @@ export const getSystemHealth = async () => {
  */
 export const getSystemReadiness = async () => {
   const dbHealth = await checkDbConnection();
-  const isDbReady = dbHealth.status === 'connected' || dbHealth.status === 'in-memory-fallback' || env.isDevelopment || env.isTest;
+  const isDbPersistent = dbHealth.status === 'connected';
+  const isDbReady = isDbPersistent || (!env.isProduction && (env.isDevelopment || env.isTest));
 
   return {
     ready: isDbReady,
@@ -84,6 +89,7 @@ export const getSystemReadiness = async () => {
     timestamp: new Date().toISOString(),
     dependencies: {
       database: dbHealth.status,
+      persistenceMode: isDbPersistent ? (dbHealth.provider || 'database') : 'ephemeral_memory',
       aiService: aiClient.getCircuitState()?.state || 'CLOSED',
     },
   };

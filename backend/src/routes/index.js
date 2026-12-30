@@ -43,7 +43,6 @@ router.use('/skills', skillRoutes);
 router.use('/intelligence/demand', demandIntelligenceRoutes);
 router.use('/intelligence/capabilities', capabilityIntelligenceRoutes);
 router.use('/intelligence/future-capabilities', futureCapabilityRoutes);
-router.use('/intelligence/roadmap', adaptiveRoadmapRoutes);
 router.use('/intelligence', intelligenceRoutes);
 router.use('/capabilities', capabilityIntelligenceRoutes);
 router.use('/future-capabilities', futureCapabilityRoutes);

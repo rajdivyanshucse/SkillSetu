@@ -176,7 +176,11 @@ const AppRoutes = () => {
     );
   }
   if (currentPath === '/admin' || currentPath === '/admin/data-quality') {
-    return <DataQualityDashboardPage />;
+    return (
+      <ProtectedRoute allowedRoles={['ADMIN']}>
+        <DataQualityDashboardPage />
+      </ProtectedRoute>
+    );
   }
 
   // Internal design system showcase

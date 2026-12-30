@@ -4,6 +4,7 @@ import { authenticate } from '../middleware/authenticate.js';
 import { requireAccountType } from '../middleware/authorize.js';
 import { validate } from '../middleware/validate.js';
 import { roadmapProgressSchema } from '../validators/application.validator.js';
+import adaptiveRoadmapRoutes from './adaptiveRoadmap.routes.js';
 
 const router = Router();
 
@@ -31,10 +32,13 @@ router.get('/career/semantic', intelligenceController.getCareerSemanticIntellige
 
 /**
  * Career Roadmap & Learning Recommendations
+ * Register exact endpoints (/roadmap, /roadmap/progress) before adaptive subroutes
+ * and parametric :roadmapId fallback so no path shadows another.
  */
 router.get('/roadmap', intelligenceController.getCareerRoadmap);
-router.get('/roadmap/:roadmapId', intelligenceController.getRoadmapById);
 router.patch('/roadmap/progress', validate(roadmapProgressSchema), intelligenceController.updateRoadmapProgress);
+router.use('/roadmap', adaptiveRoadmapRoutes);
+router.get('/roadmap/:roadmapId', intelligenceController.getRoadmapById);
 router.get('/learning/recommendations', intelligenceController.getLearningRecommendations);
 
 export default router;

@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import * as futureCapabilityController from '../controllers/futureCapabilityIntelligence.controller.js';
 import { authenticate } from '../middleware/authenticate.js';
+import { requireAccountType, requireOrganizationAccess } from '../middleware/authorize.js';
 import { validate } from '../middleware/validate.js';
 import {
   roleFutureCapabilitiesSchema,
@@ -28,6 +29,12 @@ router.get('/skills/:skillId', validate(skillFutureCapabilitySchema), futureCapa
 /**
  * Organization Workforce Future Capability Horizon
  */
-router.get('/workforce', validate(workforceFutureCapabilitiesSchema), futureCapabilityController.getWorkforceFutureCapabilities);
+router.get(
+  '/workforce',
+  requireAccountType('ORGANIZATION'),
+  requireOrganizationAccess('Viewer'),
+  validate(workforceFutureCapabilitiesSchema),
+  futureCapabilityController.getWorkforceFutureCapabilities
+);
 
 export default router;

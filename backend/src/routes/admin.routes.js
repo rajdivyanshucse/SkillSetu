@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import authenticate from '../middleware/authenticate.js';
+import { requirePlatformAdmin } from '../middleware/authorize.js';
 import { adminRebuildLimiter } from '../middleware/rateLimiter.js';
-import { ApiError } from '../utils/apiError.js';
 import {
   getAdminAiStatus,
   reindexSkillEmbeddings,
@@ -16,20 +16,6 @@ import {
 } from '../controllers/admin.controller.js';
 
 const router = Router();
-
-// Middleware ensuring platform administrator role exclusively
-const requirePlatformAdmin = (req, res, next) => {
-  if (!req.user) {
-    return next(ApiError.unauthorized('Authentication is required', 'UNAUTHENTICATED'));
-  }
-  const role = req.user.role || req.tokenPayload?.role;
-  if (role !== 'ADMIN') {
-    return next(
-      ApiError.forbidden('Access denied. Platform administrator privileges required.', 'FORBIDDEN_ADMIN_ACCESS')
-    );
-  }
-  return next();
-};
 
 router.use(authenticate);
 router.use(requirePlatformAdmin);

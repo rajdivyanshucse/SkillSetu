@@ -61,7 +61,7 @@ services:
       dockerfile: Dockerfile
     container_name: skillsetu-backend
     restart: unless-stopped
-    dependsOn:
+    depends_on:
       postgres:
         condition: service_healthy
       ai-service:
@@ -76,9 +76,9 @@ services:
       CLIENT_URL: ${CLIENT_URL:-http://localhost}
       API_PREFIX: /api/v1
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
-      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:-skillsetu-prod-access-secret-32-chars-minimum}
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:-}
       JWT_ACCESS_EXPIRES_IN: ${JWT_ACCESS_EXPIRES_IN:-15m}
-      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-skillsetu-prod-refresh-secret-32-chars-minimum}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-}
       JWT_REFRESH_EXPIRES_IN: ${JWT_REFRESH_EXPIRES_IN:-7d}
       AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-false}
       BODY_SIZE_LIMIT: ${BODY_SIZE_LIMIT:-1mb}
@@ -105,7 +105,7 @@ services:
         VITE_API_URL: ${VITE_API_URL:-/api/v1}
     container_name: skillsetu-frontend
     restart: unless-stopped
-    dependsOn:
+    depends_on:
       backend:
         condition: service_healthy
     networks:

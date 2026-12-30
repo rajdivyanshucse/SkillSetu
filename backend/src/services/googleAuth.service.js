@@ -14,7 +14,10 @@ const client = new OAuth2Client(env.google.clientId || undefined);
 const sanitizeUser = (user) => {
   if (!user) return null;
   const { passwordHash, failedLoginAttempts, lockedUntil, ...safeUser } = user;
-  return safeUser;
+  return {
+    ...safeUser,
+    role: safeUser.role || 'USER',
+  };
 };
 
 /**
@@ -221,6 +224,7 @@ export const authenticateWithGoogle = async ({
             avatar,
             passwordHash: null,
             accountType: accountType || 'INDIVIDUAL',
+            role: 'USER',
             status: 'ACTIVE',
             emailVerified: true,
             emailVerifiedAt: new Date(),
@@ -316,6 +320,7 @@ export const authenticateWithGoogle = async ({
       id: user.id,
       email: user.email,
       accountType: user.accountType,
+      role: user.role || 'USER',
       googleId: user.googleId,
     },
     ...(otpResult?.devOtp && { devOtp: otpResult.devOtp }),
