@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Users, UserPlus, MoreVertical, ShieldCheck, Mail, Trash2, Edit3, CheckCircle2 } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { UserPlus, Trash2, Edit3 } from 'lucide-react';
 import Card from '../ui/Card';
 import Button from '../ui/Button';
 import Badge from '../ui/Badge';
@@ -10,6 +10,9 @@ import { useToast } from '../ui/Toast';
 
 export const OrganizationMembersTable = ({
   members = [],
+  onInviteMember = null,
+  onChangeRole = null,
+  onRemoveMember = null,
   onUpdateMembers,
 }) => {
   const { addToast } = useToast();
@@ -18,6 +21,12 @@ export const OrganizationMembersTable = ({
   const [showRoleModal, setShowRoleModal] = useState(false);
   const [showRemoveConfirm, setShowRemoveConfirm] = useState(false);
   const [selectedMember, setSelectedMember] = useState(null);
+  const [isMutating, setIsMutating] = useState(false);
+
+  // Sync local list with latest parent props fetched from backend
+  useEffect(() => {
+    setMemberList(members);
+  }, [members]);
 
   // Invite state
   const [inviteName, setInviteName] = useState('');
@@ -27,7 +36,7 @@ export const OrganizationMembersTable = ({
   // Role edit state
   const [newRole, setNewRole] = useState('Viewer');
 
-  const handleSendInvite = (e) => {
+  const handleSendInvite = async (e) => {
     e.preventDefault();
     if (!inviteEmail || !inviteName) {
       addToast({
@@ -35,6 +44,34 @@ export const OrganizationMembersTable = ({
         message: 'Please provide both a name and valid corporate email address.',
         type: 'warning',
       });
+      return;
+    }
+
+    if (onInviteMember) {
+      setIsMutating(true);
+      try {
+        const created = await onInviteMember({ name: inviteName, email: inviteEmail, role: inviteRole });
+        setShowInviteModal(false);
+        setInviteName('');
+        setInviteEmail('');
+        const emailNote =
+          created?.invitationDelivery?.sent === true
+            ? `Invitation email sent to ${inviteEmail}.`
+            : `Invitation saved to workspace database for ${inviteEmail} (SMTP delivery requires email relay configuration).`;
+        addToast({
+          title: 'Member Invitation Recorded',
+          message: emailNote,
+          type: 'success',
+        });
+      } catch (err) {
+        addToast({
+          title: 'Invitation Failed',
+          message: err.message || 'Unable to invite member. Admin access is required.',
+          type: 'error',
+        });
+      } finally {
+        setIsMutating(false);
+      }
       return;
     }
 
@@ -56,14 +93,36 @@ export const OrganizationMembersTable = ({
     setInviteName('');
     setInviteEmail('');
     addToast({
-      title: 'Invitation Sent',
-      message: `Simulated invitation dispatched to ${inviteEmail}.`,
+      title: 'Member Draft Added',
+      message: `Added ${inviteEmail} to preview list.`,
       type: 'success',
     });
   };
 
-  const handleUpdateRole = () => {
+  const handleUpdateRole = async () => {
     if (!selectedMember) return;
+    if (onChangeRole) {
+      setIsMutating(true);
+      try {
+        await onChangeRole(selectedMember.id, newRole);
+        setShowRoleModal(false);
+        addToast({
+          title: 'Role Updated',
+          message: `Permissions for ${selectedMember.name} updated to ${newRole}.`,
+          type: 'success',
+        });
+      } catch (err) {
+        addToast({
+          title: 'Role Update Failed',
+          message: err.message || 'Unable to change member role.',
+          type: 'error',
+        });
+      } finally {
+        setIsMutating(false);
+      }
+      return;
+    }
+
     const updated = memberList.map((m) =>
       m.id === selectedMember.id ? { ...m, role: newRole, access: `${newRole} Permissions` } : m
     );
@@ -77,8 +136,30 @@ export const OrganizationMembersTable = ({
     });
   };
 
-  const handleRemoveMember = () => {
+  const handleRemoveMember = async () => {
     if (!selectedMember) return;
+    if (onRemoveMember) {
+      setIsMutating(true);
+      try {
+        await onRemoveMember(selectedMember.id);
+        setShowRemoveConfirm(false);
+        addToast({
+          title: 'Member Removed',
+          message: `${selectedMember.name} has been removed from this organization workspace.`,
+          type: 'info',
+        });
+      } catch (err) {
+        addToast({
+          title: 'Removal Rejected',
+          message: err.message || 'Unable to remove member.',
+          type: 'error',
+        });
+      } finally {
+        setIsMutating(false);
+      }
+      return;
+    }
+
     const updated = memberList.filter((m) => m.id !== selectedMember.id);
     setMemberList(updated);
     onUpdateMembers && onUpdateMembers(updated);

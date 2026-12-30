@@ -5,15 +5,17 @@ import { talentRoles, STORAGE_KEY_SELECTED_TALENT_ROLE } from '../../data/talent
 export const TargetRoleSelector = ({
   selectedRoleId,
   onSelectRole,
+  roles = talentRoles,
   className = '',
 }) => {
-  const currentRole = talentRoles.find((r) => r.id === selectedRoleId) || talentRoles[0];
+  const roleOptions = roles && roles.length > 0 ? roles : talentRoles;
+  const currentRole = roleOptions.find((r) => r.id === selectedRoleId) || roleOptions[0];
 
   const handleRoleChange = (roleId) => {
     try {
       localStorage.setItem(STORAGE_KEY_SELECTED_TALENT_ROLE, roleId);
-    } catch (e) {
-      console.warn('Failed to save selected role to localStorage:', e);
+    } catch {
+      // Ignore UI cache errors
     }
     if (onSelectRole) {
       onSelectRole(roleId);
@@ -53,7 +55,7 @@ export const TargetRoleSelector = ({
             onChange={(e) => handleRoleChange(e.target.value)}
             className="w-full text-xs font-semibold text-charcoal-800 bg-canvas-subtle border border-surface-border rounded-lg pl-3 pr-8 py-2 appearance-none focus:outline-hidden focus:ring-2 focus:ring-brand-500 cursor-pointer"
           >
-            {talentRoles.map((role) => (
+            {roleOptions.map((role) => (
               <option key={role.id} value={role.id}>
                 {role.title} ({role.experience})
               </option>

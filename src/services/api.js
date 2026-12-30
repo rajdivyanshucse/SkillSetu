@@ -304,6 +304,9 @@ class ApiClient {
     addMember: (data) => this.request('/organization/members', { method: 'POST', body: JSON.stringify(data) }),
     updateMember: (id, data) => this.request(`/organization/members/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
     deleteMember: (id) => this.request(`/organization/members/${id}`, { method: 'DELETE' }),
+    getMyInvitations: () => this.request('/organization/members/invitations/mine'),
+    acceptInvitation: (id) => this.request(`/organization/members/invitations/${id}/accept`, { method: 'POST', body: JSON.stringify({}) }),
+    rejectInvitation: (id) => this.request(`/organization/members/invitations/${id}/reject`, { method: 'POST', body: JSON.stringify({}) }),
 
     // Departments
     getDepartments: (params = {}) => {
@@ -415,6 +418,7 @@ class ApiClient {
     getLearningProgramById: (id) => this.request(`/organization/learning/programs/${id}`),
     createLearningProgram: (data) => this.request('/organization/learning/programs', { method: 'POST', body: JSON.stringify(data) }),
     updateLearningProgram: (id, data) => this.request(`/organization/learning/programs/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
+    deleteLearningProgram: (id) => this.request(`/organization/learning/programs/${id}`, { method: 'DELETE' }),
     // Demand Intelligence (Phase 25)
     getDemandIntelligence: () => this.request('/organization/intelligence/demand'),
     getDemandSkills: () => this.request('/organization/intelligence/demand/skills'),

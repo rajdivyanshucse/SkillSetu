@@ -1,7 +1,9 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Bookmark, Check } from 'lucide-react';
 import { STORAGE_KEY_TALENT_SHORTLIST } from '../../data/talentData';
 import { useToast } from '../ui/Toast';
+import { api } from '../../services/api';
+import { UUID_REGEX } from '../../utils/organizationWorkspaceAdapter';
 
 export const ShortlistButton = ({
   candidateId,
@@ -9,38 +11,59 @@ export const ShortlistButton = ({
   shortlist = [],
   onToggleShortlist,
   size = 'md',
-  variant = 'outline',
   className = '',
 }) => {
   const { addToast } = useToast();
+  const [busy, setBusy] = useState(false);
   const isShortlisted = shortlist.includes(candidateId);
 
-  const handleToggle = (e) => {
+  const handleToggle = async (e) => {
     e.stopPropagation();
-    let updated;
-    if (isShortlisted) {
-      updated = shortlist.filter((id) => id !== candidateId);
-      addToast({
-        title: 'Removed from Shortlist',
-        message: `${candidateName} was removed from your saved talent shortlist.`,
-        type: 'info',
-        duration: 3000,
-      });
-    } else {
-      updated = [...shortlist, candidateId];
-      addToast({
-        title: 'Added to Shortlist',
-        message: `${candidateName} has been shortlisted for role evaluation.`,
-        type: 'success',
-        duration: 3000,
-      });
+    if (busy) return;
+
+    const nextShortlisted = !isShortlisted;
+    const isBackendId = UUID_REGEX.test(String(candidateId || ''));
+
+    if (isBackendId) {
+      setBusy(true);
+      try {
+        if (nextShortlisted) {
+          await api.organization.addToShortlist(candidateId);
+        } else {
+          await api.organization.removeFromShortlist(candidateId);
+        }
+      } catch (err) {
+        addToast({
+          title: 'Shortlist Update Failed',
+          message: err?.message || 'Unable to update organization shortlist.',
+          type: 'error',
+          duration: 3000,
+        });
+        setBusy(false);
+        return;
+      } finally {
+        setBusy(false);
+      }
     }
+
+    const updated = nextShortlisted
+      ? Array.from(new Set([...shortlist, candidateId]))
+      : shortlist.filter((id) => id !== candidateId);
 
     try {
       localStorage.setItem(STORAGE_KEY_TALENT_SHORTLIST, JSON.stringify(updated));
-    } catch (err) {
-      console.warn('Failed to persist shortlist:', err);
+    } catch {
+      // ignore cache errors
     }
+
+    addToast({
+      title: nextShortlisted ? 'Added to Shortlist' : 'Removed from Shortlist',
+      message: nextShortlisted
+        ? `${candidateName} has been shortlisted for role evaluation.`
+        : `${candidateName} was removed from your saved talent shortlist.`,
+      type: nextShortlisted ? 'success' : 'info',
+      duration: 3000,
+    });
 
     if (onToggleShortlist) {
       onToggleShortlist(updated);
@@ -55,6 +78,7 @@ export const ShortlistButton = ({
     <button
       type="button"
       onClick={handleToggle}
+      disabled={busy}
       aria-label={isShortlisted ? `Remove ${candidateName} from shortlist` : `Shortlist ${candidateName}`}
       className={`
         inline-flex items-center gap-1.5 rounded-lg border transition-all cursor-pointer select-none

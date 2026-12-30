@@ -145,6 +145,19 @@ export const deleteDepartment = async (organizationId, departmentId) => {
     throw ApiError.notFound('Department not found for deletion', 'DEPARTMENT_NOT_FOUND');
   }
 
+  // Safely detach org-scoped roles & planning actions referencing this department before deletion
+  const [linkedRoles, linkedActions] = await Promise.all([
+    prisma.role.findMany({ where: { organizationId, departmentId } }),
+    prisma.planningRoadmapAction.findMany({ where: { organizationId, departmentId } }),
+  ]);
+
+  await Promise.all([
+    ...linkedRoles.map((r) => prisma.role.update({ where: { id: r.id }, data: { departmentId: null } })),
+    ...linkedActions.map((a) =>
+      prisma.planningRoadmapAction.update({ where: { id: a.id }, data: { departmentId: null } })
+    ),
+  ]);
+
   const deleted = await prisma.department.delete({
     where: { id: departmentId },
   });

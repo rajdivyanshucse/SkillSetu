@@ -19,8 +19,14 @@ export const getPlanningOverview = async (organizationId) => {
 
   const totalHeadcount = departments.reduce((acc, d) => acc + (d.headcount || 0), 0);
   const activeScenario = scenarios[0] || null;
+  const hasTelemetry =
+    totalHeadcount > 0 ||
+    skillIntel.totalSkillsTracked > 0 ||
+    departments.length > 0 ||
+    futureSkills.length > 0 ||
+    scenarios.length > 0;
 
-  const workforceGrowthPct = activeScenario?.workforceGrowthPct || 15;
+  const workforceGrowthPct = activeScenario?.workforceGrowthPct ?? 15;
   const projectedHeadcount = Math.round(totalHeadcount * (1 + workforceGrowthPct / 100));
   const capacityGap = Math.max(0, projectedHeadcount - totalHeadcount);
 
@@ -43,23 +49,25 @@ export const getPlanningOverview = async (organizationId) => {
     };
   });
 
-  const planningSignals = [
-    {
-      type: 'CAPABILITY_PRESSURE',
-      level: 'HIGH',
-      message: `Strategic shift requires +${workforceGrowthPct}% capacity expansion in high-demand areas.`,
-    },
-    {
-      type: 'READINESS_OPPORTUNITY',
-      level: 'MEDIUM',
-      message: `${futureSkills.length} strategic future skill projections mapped for upcoming quarters.`,
-    },
-    {
-      type: 'UPKILLING_MOMENTUM',
-      level: 'POSITIVE',
-      message: `${roadmapActions.filter((a) => a.actionType === 'UPSKILL').length} active internal upskilling actions underway.`,
-    },
-  ];
+  const planningSignals = hasTelemetry
+    ? [
+        {
+          type: 'CAPABILITY_PRESSURE',
+          level: 'HIGH',
+          message: `Strategic shift requires +${workforceGrowthPct}% capacity expansion in high-demand areas.`,
+        },
+        {
+          type: 'READINESS_OPPORTUNITY',
+          level: 'MEDIUM',
+          message: `${futureSkills.length} strategic future skill projections mapped for upcoming quarters.`,
+        },
+        {
+          type: 'UPKILLING_MOMENTUM',
+          level: 'POSITIVE',
+          message: `${roadmapActions.filter((a) => a.actionType === 'UPSKILL').length} active internal upskilling actions underway.`,
+        },
+      ]
+    : [];
 
   return {
     currentWorkforceCapability: skillIntel.averageCapability,

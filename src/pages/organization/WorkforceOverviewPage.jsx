@@ -1,61 +1,123 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import {
-  Users,
   Search,
   Filter,
-  Layers,
   ArrowUpRight,
-  GitBranch,
-  ShieldCheck,
-  RotateCcw,
-  Sparkles,
-  BarChart3,
+  Plus,
+  Trash2,
+  Building2,
+  AlertCircle,
+  RefreshCw,
 } from 'lucide-react';
 import { OrganizationLayout } from '../../components/organization/OrganizationLayout';
+import { useAuth } from '../../context/AuthContext';
 import { useOrganizationOnboarding } from '../../components/organization-onboarding/OrganizationOnboardingContext';
+import api from '../../services/api';
+import { adaptBackendWorkforceSkills } from '../../utils/organizationWorkspaceAdapter';
 import { mockOrganizationProfile } from '../../data/organizationData';
 import {
   calculateCoverageStatus,
   calculateSkillGap,
   calculateWorkforceMetrics,
 } from '../../utils/workforceIntelligence';
-import { COVERAGE_STATUS_THRESHOLDS } from '../../data/workforceIntelligenceData';
 import { SkillDetailDrawer } from '../../components/workforce/SkillDetailDrawer';
 import { WorkforceEmptyState } from '../../components/workforce/WorkforceEmptyState';
-import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
+import Card from '../../components/ui/Card';
+import { useToast } from '../../components/ui/Toast';
 
 export const WorkforceOverviewPage = () => {
+  const { user, isAuthenticated } = useAuth();
+  const { addToast } = useToast();
   const { data: onboardingData } = useOrganizationOnboarding();
+
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [selectedCoverageTier, setSelectedCoverageTier] = useState('All');
   const [selectedSkill, setSelectedSkill] = useState(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
 
-  // Merge context with fallback
-  const effectiveOrgData = {
-    ...mockOrganizationProfile,
-    ...onboardingData,
-    company: {
-      ...mockOrganizationProfile.company,
-      ...(onboardingData.company || {}),
-    },
-    workforce: {
-      ...mockOrganizationProfile.workforce,
-      ...(onboardingData.workforce || {}),
-    },
-    currentSkills: (onboardingData.currentSkills && onboardingData.currentSkills.length > 0)
-      ? onboardingData.currentSkills
-      : mockOrganizationProfile.currentSkills,
-    futureSkills: (onboardingData.futureSkills && onboardingData.futureSkills.length > 0)
-      ? onboardingData.futureSkills
-      : mockOrganizationProfile.futureSkills,
-  };
+  const [liveSkills, setLiveSkills] = useState(null);
+  const [departments, setDepartments] = useState([]);
+  const [catalogSkills, setCatalogSkills] = useState([]);
+  const [orgName, setOrgName] = useState('');
+  const [isLoading, setIsLoading] = useState(false);
+  const [loadError, setLoadError] = useState(null);
+  const [isMutating, setIsMutating] = useState(false);
+
+  // Add department / skill inputs
+  const [newDeptName, setNewDeptName] = useState('');
+  const [newDeptHeadcount, setNewDeptHeadcount] = useState('10');
+  const [newSkillId, setNewSkillId] = useState('');
+  const [newCoverage, setNewCoverage] = useState('65');
+
+  const loadWorkforce = useCallback(async () => {
+    if (!isAuthenticated || user?.accountType !== 'ORGANIZATION' || !api.getToken()) return;
+    setIsLoading(true);
+    setLoadError(null);
+    try {
+      const [wfRes, deptRes, profRes, catRes] = await Promise.allSettled([
+        api.organization.getWorkforce({ limit: 100 }),
+        api.organization.getDepartments({ limit: 100 }),
+        api.organization.getProfile(),
+        api.skills.list({ limit: 100 }),
+      ]);
+
+      if (wfRes.status === 'fulfilled' && Array.isArray(wfRes.value?.data?.skills)) {
+        setLiveSkills(adaptBackendWorkforceSkills(wfRes.value.data.skills));
+      } else if (wfRes.status === 'rejected') {
+        setLoadError(wfRes.reason?.message || 'Unable to load workforce skills.');
+      }
+
+      if (deptRes.status === 'fulfilled' && Array.isArray(deptRes.value?.data?.departments)) {
+        setDepartments(deptRes.value.data.departments);
+      }
+
+      if (profRes.status === 'fulfilled' && profRes.value?.data?.profile?.name) {
+        setOrgName(profRes.value.data.profile.name);
+      }
+
+      if (catRes.status === 'fulfilled' && Array.isArray(catRes.value?.data?.skills)) {
+        setCatalogSkills(catRes.value.data.skills);
+      }
+    } catch (err) {
+      setLoadError(err.message || 'Unable to load workforce data.');
+    } finally {
+      setIsLoading(false);
+    }
+  }, [isAuthenticated, user?.accountType]);
+
+  useEffect(() => {
+    loadWorkforce();
+  }, [loadWorkforce]);
+
+  const effectiveOrgData = useMemo(() => {
+    if (liveSkills !== null) {
+      return {
+        company: { name: orgName || onboardingData.company?.name || 'Organization' },
+        workforce: {
+          totalEmployees: departments.reduce((s, d) => s + Number(d.headcount || 0), 0),
+        },
+        currentSkills: liveSkills,
+        futureSkills: onboardingData.futureSkills || [],
+      };
+    }
+    return {
+      ...mockOrganizationProfile,
+      ...onboardingData,
+      company: {
+        ...mockOrganizationProfile.company,
+        ...(onboardingData.company || {}),
+      },
+      currentSkills:
+        onboardingData.skills?.length > 0
+          ? onboardingData.skills
+          : mockOrganizationProfile.currentSkills,
+    };
+  }, [departments, liveSkills, onboardingData, orgName]);
 
   const metrics = calculateWorkforceMetrics(effectiveOrgData);
 
-  // Categories list
   const categories = [
     'All',
     'Programming',
@@ -70,18 +132,19 @@ export const WorkforceOverviewPage = () => {
     'Business',
   ];
 
-  // Map and enrich skills data
   const enrichedSkills = useMemo(() => {
-    return effectiveOrgData.currentSkills.map((skillItem) => {
+    return (effectiveOrgData.currentSkills || []).map((skillItem) => {
       const name = typeof skillItem === 'string' ? skillItem : skillItem.name;
-      const coverage = typeof skillItem === 'object' ? (skillItem.coverage || skillItem.percentage || 50) : 50;
+      const coverage = typeof skillItem === 'object' ? (skillItem.coverage || skillItem.percentage || 0) : 0;
       const level = typeof skillItem === 'object' ? (skillItem.level || 'Intermediate') : 'Intermediate';
-      const category = typeof skillItem === 'object' ? (skillItem.category || 'Backend') : 'Backend';
+      const category = typeof skillItem === 'object' ? (skillItem.category || 'General') : 'General';
 
       const statusInfo = calculateCoverageStatus(coverage);
       const gapInfo = calculateSkillGap(name, coverage);
 
       return {
+        id: skillItem.id,
+        skillId: skillItem.skillId,
         name,
         coverage,
         level,
@@ -92,15 +155,15 @@ export const WorkforceOverviewPage = () => {
     });
   }, [effectiveOrgData.currentSkills]);
 
-  // Filter skills
   const filteredSkills = useMemo(() => {
     return enrichedSkills.filter((item) => {
-      const matchesSearch = item.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      const matchesSearch =
+        item.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
         item.category.toLowerCase().includes(searchQuery.toLowerCase());
 
-      const matchesCategory = selectedCategory === 'All' ||
-        item.category.toLowerCase().includes(selectedCategory.toLowerCase()) ||
-        (selectedCategory === 'Programming' && (item.category === 'Backend' || item.category === 'Frontend'));
+      const matchesCategory =
+        selectedCategory === 'All' ||
+        item.category.toLowerCase().includes(selectedCategory.toLowerCase());
 
       let matchesTier = true;
       if (selectedCoverageTier === 'strong') matchesTier = item.coverage >= 75;
@@ -112,10 +175,77 @@ export const WorkforceOverviewPage = () => {
     });
   }, [enrichedSkills, searchQuery, selectedCategory, selectedCoverageTier]);
 
-  const handleOpenSkill = (skillName) => {
-    setSelectedSkill(skillName);
-    setDrawerOpen(true);
+  const handleAddDepartment = async (e) => {
+    e.preventDefault();
+    if (!newDeptName.trim() || isMutating) return;
+    setIsMutating(true);
+    try {
+      await api.organization.createDepartment({
+        name: newDeptName.trim(),
+        headcount: Math.max(0, parseInt(newDeptHeadcount, 10) || 0),
+      });
+      setNewDeptName('');
+      await loadWorkforce();
+      addToast({ title: 'Department Added', message: 'Department saved to organization.', type: 'success' });
+    } catch (err) {
+      addToast({ title: 'Add Department Failed', message: err.message || 'Editor/Admin permission required.', type: 'error' });
+    } finally {
+      setIsMutating(false);
+    }
   };
+
+  const handleDeleteDepartment = async (deptId, name) => {
+    if (isMutating) return;
+    setIsMutating(true);
+    try {
+      await api.organization.deleteDepartment(deptId);
+      await loadWorkforce();
+      addToast({ title: 'Department Deleted', message: `${name} removed cleanly.`, type: 'info' });
+    } catch (err) {
+      addToast({ title: 'Delete Failed', message: err.message || 'Admin permission required.', type: 'error' });
+    } finally {
+      setIsMutating(false);
+    }
+  };
+
+  const handleAddWorkforceSkill = async () => {
+    if (!newSkillId || isMutating) return;
+    setIsMutating(true);
+    try {
+      await api.organization.addWorkforceSkill({
+        skillId: newSkillId,
+        currentCapability: Math.min(100, Math.max(0, Number(newCoverage) || 50)),
+        targetCapability: 80,
+      });
+      setNewSkillId('');
+      await loadWorkforce();
+      addToast({ title: 'Workforce Skill Added', message: 'Skill added to organization inventory.', type: 'success' });
+    } catch (err) {
+      addToast({ title: 'Add Skill Failed', message: err.message || 'Editor/Admin permission required.', type: 'error' });
+    } finally {
+      setIsMutating(false);
+    }
+  };
+
+  const handleDeleteWorkforceSkill = async (e, item) => {
+    e.stopPropagation();
+    const targetId = item.skillId || item.id;
+    if (!targetId || isMutating) return;
+    setIsMutating(true);
+    try {
+      await api.organization.deleteWorkforceSkill(targetId);
+      await loadWorkforce();
+      addToast({ title: 'Workforce Skill Removed', message: `${item.name} removed from inventory.`, type: 'info' });
+    } catch (err) {
+      addToast({ title: 'Remove Failed', message: err.message || 'Editor/Admin permission required.', type: 'error' });
+    } finally {
+      setIsMutating(false);
+    }
+  };
+
+  const addableCatalogSkills = catalogSkills.filter(
+    (cs) => !enrichedSkills.some((es) => es.skillId === cs.id || es.name.toLowerCase() === cs.name.toLowerCase())
+  );
 
   const handleResetFilters = () => {
     setSearchQuery('');
@@ -126,6 +256,13 @@ export const WorkforceOverviewPage = () => {
   return (
     <OrganizationLayout activeRoute="/organization/workforce">
       <div className="space-y-6 pb-12">
+        {loadError && (
+          <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 flex items-center justify-between text-xs text-amber-900">
+            <span className="flex items-center gap-2"><AlertCircle className="w-4 h-4" />{loadError}</span>
+            <Button variant="outline" size="xs" onClick={loadWorkforce} leftIcon={<RefreshCw className="w-3 h-3" />}>Retry</Button>
+          </div>
+        )}
+
         {/* Page Header */}
         <div className="bg-surface p-6 rounded-lg border border-surface-border shadow-xs flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
           <div>
@@ -134,18 +271,22 @@ export const WorkforceOverviewPage = () => {
                 Workforce Inventory
               </span>
               <span className="text-body-xs text-charcoal-400">
-                {effectiveOrgData.company?.name || 'TechNova Solutions'}
+                {effectiveOrgData.company?.name}
               </span>
             </div>
             <h1 className="text-heading font-bold text-charcoal-900 tracking-tight">
               Workforce Skills & Capability Matrix
             </h1>
             <p className="text-body-sm text-charcoal-600 mt-1">
-              Comprehensive inventory of tracked organizational competencies, capability levels, and coverage distribution.
+              Manage organizational departments, tracked competencies, and capability coverage distribution.
             </p>
           </div>
 
           <div className="flex items-center gap-3 shrink-0">
+            <div className="p-3 bg-canvas-subtle rounded-md border border-surface-border text-center">
+              <span className="text-caption text-charcoal-500 block">Departments</span>
+              <span className="text-body font-mono font-bold text-charcoal-900">{departments.length}</span>
+            </div>
             <div className="p-3 bg-canvas-subtle rounded-md border border-surface-border text-center">
               <span className="text-caption text-charcoal-500 block">Total Skills</span>
               <span className="text-body font-mono font-bold text-charcoal-900">{enrichedSkills.length}</span>
@@ -157,10 +298,90 @@ export const WorkforceOverviewPage = () => {
           </div>
         </div>
 
+        {/* Persisted Departments Structure */}
+        {isAuthenticated && api.getToken() && (
+          <Card className="p-4 bg-surface border-surface-border space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-bold text-charcoal-900 uppercase tracking-wider">
+                <Building2 className="w-4 h-4 text-brand-600" />
+                <span>Organizational Departments ({departments.length})</span>
+              </div>
+              <form onSubmit={handleAddDepartment} className="flex flex-wrap items-center gap-2">
+                <input
+                  type="text"
+                  placeholder="Department name..."
+                  value={newDeptName}
+                  onChange={(e) => setNewDeptName(e.target.value)}
+                  className="px-2.5 py-1 text-xs bg-canvas rounded border border-surface-border"
+                />
+                <input
+                  type="number"
+                  min="0"
+                  placeholder="Headcount"
+                  value={newDeptHeadcount}
+                  onChange={(e) => setNewDeptHeadcount(e.target.value)}
+                  className="w-20 px-2 py-1 text-xs bg-canvas rounded border border-surface-border"
+                />
+                <Button type="submit" size="xs" variant="primary" disabled={isMutating || !newDeptName.trim()} leftIcon={<Plus className="w-3 h-3" />}>
+                  Add Dept
+                </Button>
+              </form>
+            </div>
+
+            {departments.length === 0 ? (
+              <div className="text-xs text-charcoal-500 italic">No departments configured yet. Add departments above to structure your workforce.</div>
+            ) : (
+              <div className="flex flex-wrap gap-2">
+                {departments.map((d) => (
+                  <div key={d.id} className="px-3 py-1.5 rounded-md bg-canvas-subtle border border-surface-border flex items-center gap-2 text-xs">
+                    <span className="font-semibold text-charcoal-900">{d.name}</span>
+                    <span className="text-charcoal-500 font-mono">({d.headcount})</span>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteDepartment(d.id, d.name)}
+                      className="text-charcoal-400 hover:text-rose-600 cursor-pointer"
+                      aria-label={`Delete ${d.name}`}
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </Card>
+        )}
+
         {/* Filter and Search Bar */}
         <div className="bg-surface p-4 rounded-lg border border-surface-border shadow-xs space-y-3">
+          {isAuthenticated && addableCatalogSkills.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2 pb-3 border-b border-surface-border/70">
+              <select
+                value={newSkillId}
+                onChange={(e) => setNewSkillId(e.target.value)}
+                disabled={isMutating}
+                className="text-xs px-2.5 py-1.5 rounded bg-canvas-subtle border border-surface-border flex-1 min-w-[180px]"
+              >
+                <option value="">Add skill from SkillSetu taxonomy...</option>
+                {addableCatalogSkills.map((cs) => (
+                  <option key={cs.id} value={cs.id}>{cs.name} ({cs.category})</option>
+                ))}
+              </select>
+              <input
+                type="number"
+                min="0"
+                max="100"
+                value={newCoverage}
+                onChange={(e) => setNewCoverage(e.target.value)}
+                className="w-20 text-xs px-2 py-1.5 rounded bg-canvas-subtle border border-surface-border"
+                title="Current Capability %"
+              />
+              <Button size="xs" variant="primary" disabled={!newSkillId || isMutating} onClick={handleAddWorkforceSkill} leftIcon={<Plus className="w-3.5 h-3.5" />}>
+                Add Skill
+              </Button>
+            </div>
+          )}
+
           <div className="flex flex-col md:flex-row gap-3">
-            {/* Search Input */}
             <div className="relative flex-1">
               <Search className="w-4 h-4 text-charcoal-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
@@ -172,7 +393,6 @@ export const WorkforceOverviewPage = () => {
               />
             </div>
 
-            {/* Coverage Tier Filter */}
             <div className="flex items-center gap-2 shrink-0">
               <span className="text-body-xs text-charcoal-500 flex items-center gap-1">
                 <Filter className="w-3.5 h-3.5" />
@@ -192,7 +412,6 @@ export const WorkforceOverviewPage = () => {
             </div>
           </div>
 
-          {/* Category Pills */}
           <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-body-xs scrollbar-none">
             <span className="text-caption text-charcoal-400 uppercase tracking-wider mr-1">Category:</span>
             {categories.map((cat) => (
@@ -200,14 +419,11 @@ export const WorkforceOverviewPage = () => {
                 key={cat}
                 type="button"
                 onClick={() => setSelectedCategory(cat)}
-                className={`
-                  px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer
-                  ${
-                    selectedCategory === cat
-                      ? 'bg-brand-600 text-white shadow-xs'
-                      : 'bg-canvas-subtle text-charcoal-700 hover:bg-canvas-muted border border-surface-border'
-                  }
-                `}
+                className={`px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+                  selectedCategory === cat
+                    ? 'bg-brand-600 text-white shadow-xs'
+                    : 'bg-canvas-subtle text-charcoal-700 hover:bg-canvas-muted border border-surface-border'
+                }`}
               >
                 {cat}
               </button>
@@ -215,8 +431,9 @@ export const WorkforceOverviewPage = () => {
           </div>
         </div>
 
-        {/* Skills Inventory Table / Grid */}
-        {filteredSkills.length === 0 ? (
+        {isLoading && liveSkills === null ? (
+          <div className="h-44 rounded-lg bg-surface border border-surface-border animate-pulse" />
+        ) : filteredSkills.length === 0 ? (
           <WorkforceEmptyState onReset={handleResetFilters} />
         ) : (
           <div className="bg-surface rounded-lg border border-surface-border shadow-xs overflow-hidden">
@@ -236,8 +453,11 @@ export const WorkforceOverviewPage = () => {
                 <tbody className="divide-y divide-surface-border/70">
                   {filteredSkills.map((item) => (
                     <tr
-                      key={item.name}
-                      onClick={() => handleOpenSkill(item.name)}
+                      key={item.id || item.name}
+                      onClick={() => {
+                        setSelectedSkill(item.name);
+                        setDrawerOpen(true);
+                      }}
                       className="hover:bg-canvas-subtle/80 transition-colors group cursor-pointer"
                     >
                       <td className="py-3.5 px-4">
@@ -250,58 +470,50 @@ export const WorkforceOverviewPage = () => {
                           </span>
                         </div>
                       </td>
-
                       <td className="py-3.5 px-4 text-charcoal-600">
                         <span className="px-2 py-0.5 rounded-xs bg-canvas-subtle border border-surface-border text-[11px] font-medium">
                           {item.category}
                         </span>
                       </td>
-
-                      <td className="py-3.5 px-4 font-medium text-charcoal-700">
-                        {item.level}
-                      </td>
-
+                      <td className="py-3.5 px-4 font-medium text-charcoal-700">{item.level}</td>
                       <td className="py-3.5 px-4">
                         <div className="flex items-center gap-2 max-w-[140px]">
-                          <span className="font-mono font-bold text-charcoal-900 w-9">
-                            {item.coverage}%
-                          </span>
+                          <span className="font-mono font-bold text-charcoal-900 w-9">{item.coverage}%</span>
                           <div className="flex-1 h-2 bg-canvas-muted rounded-full overflow-hidden">
-                            <div
-                              className={`h-full ${item.statusInfo.barColor}`}
-                              style={{ width: `${item.coverage}%` }}
-                            />
+                            <div className={`h-full ${item.statusInfo.barColor}`} style={{ width: `${item.coverage}%` }} />
                           </div>
                         </div>
                       </td>
-
                       <td className="py-3.5 px-4">
                         <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-xs border ${item.statusInfo.badgeClass}`}>
                           {item.statusInfo.status}
                         </span>
                       </td>
-
                       <td className="py-3.5 px-4">
                         <div className="flex items-center gap-1.5">
-                          <span className="font-mono text-charcoal-700">
-                            {item.gapInfo.targetCoverage}%
-                          </span>
+                          <span className="font-mono text-charcoal-700">{item.gapInfo.targetCoverage}%</span>
                           {item.gapInfo.gapPoints > 0 && (
-                            <span className="text-[10px] font-bold text-warning-700">
-                              (-{item.gapInfo.gapPoints}%)
-                            </span>
+                            <span className="text-[10px] font-bold text-warning-700">(-{item.gapInfo.gapPoints}%)</span>
                           )}
                         </div>
                       </td>
-
                       <td className="py-3.5 px-4 text-right">
-                        <button
-                          type="button"
-                          className="text-brand-600 group-hover:text-brand-700 font-semibold inline-flex items-center gap-1 text-body-xs"
-                        >
-                          <span>Deep-Dive</span>
-                          <ArrowUpRight className="w-3.5 h-3.5" />
-                        </button>
+                        <div className="inline-flex items-center gap-2">
+                          {item.skillId && (
+                            <button
+                              type="button"
+                              onClick={(e) => handleDeleteWorkforceSkill(e, item)}
+                              className="p-1 text-charcoal-400 hover:text-rose-600 cursor-pointer"
+                              aria-label={`Remove ${item.name}`}
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                          <span className="text-brand-600 group-hover:text-brand-700 font-semibold inline-flex items-center gap-1 text-body-xs">
+                            <span>Deep-Dive</span>
+                            <ArrowUpRight className="w-3.5 h-3.5" />
+                          </span>
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -319,7 +531,6 @@ export const WorkforceOverviewPage = () => {
         )}
       </div>
 
-      {/* Slide-out Drawer */}
       <SkillDetailDrawer
         skillName={selectedSkill}
         isOpen={drawerOpen}

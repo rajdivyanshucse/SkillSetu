@@ -1,28 +1,24 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import {
   ArrowLeft,
   MapPin,
   Briefcase,
   Clock,
-  Sparkles,
   GitCompare,
-  Bookmark,
   GraduationCap,
   Award,
   FolderGit2,
   CheckCircle2,
   AlertCircle,
-  ShieldCheck,
-  Building2,
+  RefreshCw,
 } from 'lucide-react';
 import { useRouter } from '../../router/Router';
 import { OrganizationLayout } from '../../components/organization/OrganizationLayout';
-import { getCandidateById, STORAGE_KEY_TALENT_SHORTLIST, STORAGE_KEY_TALENT_COMPARE } from '../../data/talentData';
+import { STORAGE_KEY_TALENT_COMPARE } from '../../data/talentData';
 import { getTalentRoleById, talentRoles, STORAGE_KEY_SELECTED_TALENT_ROLE } from '../../data/talentRoleData';
 import {
   calculateTalentCompatibility,
   getMatchingSkills,
-  getDevelopmentAreas,
 } from '../../utils/talentMatching';
 import { ShortlistButton } from '../../components/talent/ShortlistButton';
 import { TalentMatchBreakdown } from '../../components/talent/TalentMatchBreakdown';
@@ -30,30 +26,26 @@ import { TalentMatchExplanation } from '../../components/talent/TalentMatchExpla
 import { CandidateSkillMatrix } from '../../components/talent/CandidateSkillMatrix';
 import { Button } from '../../components/ui/Button';
 import { useToast } from '../../components/ui/Toast';
+import { api } from '../../services/api';
+import { UUID_REGEX, adaptBackendCandidate, adaptBackendTalentRole } from '../../utils/organizationWorkspaceAdapter';
 
 export const CandidateDetailPage = ({ candidateId }) => {
   const { navigate } = useRouter();
   const { addToast } = useToast();
   const [explanationOpen, setExplanationOpen] = useState(false);
 
-  const candidate = useMemo(() => getCandidateById(candidateId), [candidateId]);
+  const [candidate, setCandidate] = useState(null);
+  const [roleOptions, setRoleOptions] = useState([]);
+  const [shortlist, setShortlist] = useState([]);
+  const [backendCompatibility, setBackendCompatibility] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(null);
 
   const [selectedRoleId, setSelectedRoleId] = useState(() => {
     try {
       return localStorage.getItem(STORAGE_KEY_SELECTED_TALENT_ROLE) || talentRoles[0].id;
-    } catch (e) {
+    } catch {
       return talentRoles[0].id;
-    }
-  });
-
-  const activeRole = useMemo(() => getTalentRoleById(selectedRoleId), [selectedRoleId]);
-
-  const [shortlist, setShortlist] = useState(() => {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY_TALENT_SHORTLIST);
-      return raw ? JSON.parse(raw) : [];
-    } catch (e) {
-      return [];
     }
   });
 
@@ -61,14 +53,106 @@ export const CandidateDetailPage = ({ candidateId }) => {
     try {
       const raw = localStorage.getItem(STORAGE_KEY_TALENT_COMPARE);
       return raw ? JSON.parse(raw) : [];
-    } catch (e) {
+    } catch {
       return [];
     }
   });
 
+  const fetchCandidateDetail = useCallback(async () => {
+    setLoading(true);
+    setLoadError(null);
+    try {
+      const roleArg = UUID_REGEX.test(String(selectedRoleId || '')) ? selectedRoleId : null;
+      const [candRes, rolesRes, shortlistRes, compatRes] = await Promise.all([
+        api.organization.getCandidateById(candidateId),
+        api.organization.getRoles({ limit: 50 }).catch(() => null),
+        api.organization.getShortlist({ limit: 100 }).catch(() => null),
+        UUID_REGEX.test(String(candidateId || ''))
+          ? api.organization.getCandidateCompatibility(candidateId, roleArg).catch(() => null)
+          : Promise.resolve(null),
+      ]);
+
+      setCandidate(adaptBackendCandidate(candRes?.data));
+      const adaptedRoles = (rolesRes?.data?.roles || rolesRes?.data?.items || [])
+        .map(adaptBackendTalentRole)
+        .filter(Boolean);
+      setRoleOptions(adaptedRoles);
+      if (adaptedRoles.length > 0 && !UUID_REGEX.test(String(selectedRoleId || ''))) {
+        setSelectedRoleId(adaptedRoles[0].id);
+      }
+
+      const slItems = shortlistRes?.data?.items || [];
+      setShortlist(slItems.map((i) => i.candidateId).filter(Boolean));
+      setBackendCompatibility(compatRes?.data || null);
+    } catch (err) {
+      setLoadError(err?.message || 'Unable to load candidate profile.');
+      setCandidate(null);
+    } finally {
+      setLoading(false);
+    }
+  }, [candidateId, selectedRoleId]);
+
+  useEffect(() => {
+    fetchCandidateDetail();
+  }, [fetchCandidateDetail]);
+
+  const effectiveRoles = roleOptions.length > 0 ? roleOptions : talentRoles;
+  const activeRole = useMemo(
+    () => effectiveRoles.find((r) => r.id === selectedRoleId) || effectiveRoles[0] || getTalentRoleById(selectedRoleId),
+    [effectiveRoles, selectedRoleId]
+  );
+
+  const compatibility = useMemo(() => {
+    if (backendCompatibility?.overallCompatibility !== undefined) {
+      const b = backendCompatibility.breakdown || {};
+      return {
+        overallCompatibility: backendCompatibility.overallCompatibility,
+        requiredSkillFit: b.requiredSkillsScore ?? b.requiredSkillsAlignment ?? 75,
+        preferredSkillFit: b.preferredSkillsScore ?? b.preferredSkillsAlignment ?? 70,
+        roleAlignment: b.roleAlignmentScore ?? b.roleAlignment ?? 75,
+        experienceAlignment: b.experienceAlignmentScore ?? b.experienceAlignment ?? 75,
+      };
+    }
+    return candidate ? calculateTalentCompatibility(candidate, activeRole) : null;
+  }, [backendCompatibility, candidate, activeRole]);
+
+  const { strongMatches, developmentAreas } = useMemo(
+    () => (candidate ? getMatchingSkills(candidate, activeRole) : { strongMatches: [], developmentAreas: [] }),
+    [candidate, activeRole]
+  );
+
+  if (loading) {
+    return (
+      <OrganizationLayout activeRoute="/organization/talent">
+        <div className="p-12 text-center rounded-2xl border border-surface-border bg-surface text-xs text-charcoal-500">
+          Loading persisted candidate profile...
+        </div>
+      </OrganizationLayout>
+    );
+  }
+
+  if (loadError || !candidate) {
+    return (
+      <OrganizationLayout activeRoute="/organization/talent">
+        <div className="p-8 rounded-2xl border border-surface-border bg-surface max-w-lg mx-auto my-8 text-center space-y-4">
+          <AlertCircle className="w-8 h-8 text-amber-600 mx-auto" />
+          <h3 className="text-body font-bold text-charcoal-900">Candidate Profile Unavailable</h3>
+          <p className="text-xs text-charcoal-600">{loadError || 'No matching candidate record found.'}</p>
+          <div className="flex justify-center gap-2">
+            <Button variant="outline" size="sm" onClick={fetchCandidateDetail} className="cursor-pointer">
+              <RefreshCw className="w-3.5 h-3.5 mr-1.5" />
+              Retry
+            </Button>
+            <Button variant="primary" size="sm" onClick={() => navigate('/organization/talent')} className="cursor-pointer">
+              Back to Talent Pool
+            </Button>
+          </div>
+        </div>
+      </OrganizationLayout>
+    );
+  }
+
   const isCompared = compareList.includes(candidate.id);
-  const compatibility = calculateTalentCompatibility(candidate, activeRole);
-  const { strongMatches, developmentAreas } = getMatchingSkills(candidate, activeRole);
 
   const handleToggleCompare = () => {
     let updated;
@@ -124,11 +208,11 @@ export const CandidateDetailPage = ({ candidateId }) => {
           <div className="flex items-center gap-2">
             <span className="text-xs text-charcoal-500 font-medium">Evaluating Against:</span>
             <select
-              value={selectedRoleId}
+              value={activeRole?.id || ''}
               onChange={(e) => setSelectedRoleId(e.target.value)}
               className="text-xs font-semibold text-charcoal-800 bg-surface border border-surface-border rounded-lg px-3 py-1.5 focus:outline-hidden focus:ring-2 focus:ring-brand-500 cursor-pointer"
             >
-              {talentRoles.map((r) => (
+              {effectiveRoles.map((r) => (
                 <option key={r.id} value={r.id}>
                   {r.title}
                 </option>

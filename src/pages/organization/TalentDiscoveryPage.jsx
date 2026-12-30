@@ -1,13 +1,11 @@
-import React, { useState, useMemo, useEffect } from 'react';
-import { Sparkles, Info, Users, Bookmark, GitCompare, Briefcase } from 'lucide-react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
+import { Info, Bookmark, GitCompare, AlertCircle, RefreshCw } from 'lucide-react';
 import { OrganizationLayout } from '../../components/organization/OrganizationLayout';
 import { talentRoles, getTalentRoleById, STORAGE_KEY_SELECTED_TALENT_ROLE } from '../../data/talentRoleData';
-import {
-  mockCandidates,
-  STORAGE_KEY_TALENT_SHORTLIST,
-  STORAGE_KEY_TALENT_COMPARE,
-} from '../../data/talentData';
-import { calculateTalentCompatibility, getMatchingSkills } from '../../utils/talentMatching';
+import { STORAGE_KEY_TALENT_COMPARE } from '../../data/talentData';
+import { calculateTalentCompatibility } from '../../utils/talentMatching';
+import { api } from '../../services/api';
+import { UUID_REGEX, adaptBackendCandidate, adaptBackendTalentRole } from '../../utils/organizationWorkspaceAdapter';
 
 // Talent Components
 import { TalentKpiGrid } from '../../components/talent/TalentKpiGrid';
@@ -17,27 +15,23 @@ import { TalentList } from '../../components/talent/TalentList';
 import { TalentInsights } from '../../components/talent/TalentInsights';
 import { TalentEmptyState } from '../../components/talent/TalentEmptyState';
 import { TalentMethodology } from '../../components/talent/TalentMethodology';
+import { Button } from '../../components/ui/Button';
 import { useRouter } from '../../router/Router';
 
 export const TalentDiscoveryPage = () => {
   const { navigate } = useRouter();
 
-  // Selected Target Role State
+  const [roleOptions, setRoleOptions] = useState([]);
+  const [candidates, setCandidates] = useState([]);
+  const [shortlist, setShortlist] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(null);
+
   const [selectedRoleId, setSelectedRoleId] = useState(() => {
     try {
       return localStorage.getItem(STORAGE_KEY_SELECTED_TALENT_ROLE) || talentRoles[0].id;
-    } catch (e) {
+    } catch {
       return talentRoles[0].id;
-    }
-  });
-
-  // Shortlist & Compare State
-  const [shortlist, setShortlist] = useState(() => {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY_TALENT_SHORTLIST);
-      return raw ? JSON.parse(raw) : [];
-    } catch (e) {
-      return [];
     }
   });
 
@@ -45,7 +39,7 @@ export const TalentDiscoveryPage = () => {
     try {
       const raw = localStorage.getItem(STORAGE_KEY_TALENT_COMPARE);
       return raw ? JSON.parse(raw) : [];
-    } catch (e) {
+    } catch {
       return [];
     }
   });
@@ -60,25 +54,63 @@ export const TalentDiscoveryPage = () => {
   const [minCompatibility, setMinCompatibility] = useState('All');
   const [sortBy, setSortBy] = useState('compatibility');
 
-  const activeRole = useMemo(() => getTalentRoleById(selectedRoleId), [selectedRoleId]);
+  const fetchTalentData = useCallback(async () => {
+    setLoading(true);
+    setLoadError(null);
+    try {
+      const roleParam = UUID_REGEX.test(String(selectedRoleId || '')) ? { roleId: selectedRoleId } : {};
+      const [rolesRes, poolRes, shortlistRes] = await Promise.all([
+        api.organization.getRoles({ limit: 50 }).catch(() => null),
+        api.organization.getTalentPool({ limit: 50, ...roleParam }),
+        api.organization.getShortlist({ limit: 100 }).catch(() => null),
+      ]);
+
+      const rawRoles = rolesRes?.data?.roles || rolesRes?.data?.items || [];
+      const adaptedRoles = rawRoles.map(adaptBackendTalentRole).filter(Boolean);
+      setRoleOptions(adaptedRoles);
+      if (adaptedRoles.length > 0 && !UUID_REGEX.test(String(selectedRoleId || ''))) {
+        setSelectedRoleId(adaptedRoles[0].id);
+      }
+
+      const poolItems = poolRes?.data?.candidates || poolRes?.data?.items || [];
+      setCandidates(poolItems.map(adaptBackendCandidate).filter(Boolean));
+
+      const slItems = shortlistRes?.data?.items || [];
+      setShortlist(slItems.map((item) => item.candidateId).filter(Boolean));
+    } catch (err) {
+      setLoadError(err?.message || 'Unable to load organization talent pool.');
+    } finally {
+      setLoading(false);
+    }
+  }, [selectedRoleId]);
+
+  useEffect(() => {
+    fetchTalentData();
+  }, [fetchTalentData]);
+
+  const effectiveRoles = roleOptions.length > 0 ? roleOptions : talentRoles;
+  const activeRole = useMemo(
+    () => effectiveRoles.find((r) => r.id === selectedRoleId) || effectiveRoles[0] || getTalentRoleById(selectedRoleId),
+    [effectiveRoles, selectedRoleId]
+  );
 
   // Derived filter options
   const availableSkills = useMemo(() => {
     const set = new Set();
-    mockCandidates.forEach((c) => {
+    candidates.forEach((c) => {
       Object.keys(c.skills || {}).forEach((s) => set.add(s));
     });
     return Array.from(set).sort();
-  }, []);
+  }, [candidates]);
 
   const availableLocations = useMemo(() => {
-    const set = new Set(mockCandidates.map((c) => c.location).filter(Boolean));
+    const set = new Set(candidates.map((c) => c.location).filter(Boolean));
     return Array.from(set).sort();
-  }, []);
+  }, [candidates]);
 
   // Filter & Sort Candidates
   const filteredCandidates = useMemo(() => {
-    return mockCandidates.filter((candidate) => {
+    return candidates.filter((candidate) => {
       // 1. Keyword search (Name, headline, skills, location, bio)
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
@@ -151,6 +183,7 @@ export const TalentDiscoveryPage = () => {
       return compB.overallCompatibility - compA.overallCompatibility;
     });
   }, [
+    candidates,
     searchQuery,
     selectedLocation,
     selectedExperience,
@@ -236,27 +269,48 @@ export const TalentDiscoveryPage = () => {
           </div>
         </div>
 
-        {/* Prototype Talent Notice */}
+        {loadError && (
+          <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-between text-xs text-amber-900">
+            <span className="flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+              {loadError}
+            </span>
+            <Button variant="outline" size="xs" onClick={fetchTalentData} className="cursor-pointer">
+              <RefreshCw className="w-3 h-3 mr-1" />
+              Retry
+            </Button>
+          </div>
+        )}
+
+        {/* Database Provenance Notice */}
         <div className="p-2.5 rounded-xl bg-canvas-subtle/90 border border-surface-border flex items-center gap-2 text-xs text-charcoal-600">
-          <Info className="w-3.5 h-3.5 text-charcoal-400 shrink-0" />
+          <Info className="w-3.5 h-3.5 text-brand-600 shrink-0" />
           <span className="text-[11px]">
-            Talent profiles shown here are fictional prototype data. Compatibility signals are calculated from configured role requirements and profile attributes and are not connected to live candidate databases.
+            Candidate capability profiles and compatibility alignments are retrieved from persisted SkillSetu database records and role benchmarks. Compatibility reflects skill alignment only and is not a hiring prediction.
           </span>
         </div>
 
         {/* Executive KPI Summary */}
         <TalentKpiGrid
-          totalProfiles={mockCandidates.length}
+          totalProfiles={candidates.length}
           potentialMatches={filteredCandidates.length}
           shortlistedCount={shortlist.length}
-          targetRolesCount={talentRoles.length}
-          avgSkillCoverage={76}
+          targetRolesCount={effectiveRoles.length}
+          avgSkillCoverage={
+            candidates.length > 0
+              ? Math.round(
+                  candidates.reduce((acc, c) => acc + (c.compatibilityScore || 75), 0) /
+                    candidates.length
+                )
+              : 0
+          }
           developmentAreasCount={8}
         />
 
         {/* Target Role Selector */}
         <TargetRoleSelector
-          selectedRoleId={selectedRoleId}
+          selectedRoleId={activeRole?.id}
+          roles={effectiveRoles}
           onSelectRole={setSelectedRoleId}
         />
 
@@ -283,7 +337,11 @@ export const TalentDiscoveryPage = () => {
         />
 
         {/* Candidate List or Empty State */}
-        {filteredCandidates.length === 0 ? (
+        {loading ? (
+          <div className="p-10 text-center rounded-2xl border border-surface-border bg-surface text-xs text-charcoal-500">
+            Loading persisted candidate talent pool...
+          </div>
+        ) : filteredCandidates.length === 0 ? (
           <TalentEmptyState onReset={handleResetFilters} />
         ) : (
           <TalentList

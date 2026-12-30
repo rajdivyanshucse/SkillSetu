@@ -1,48 +1,98 @@
-import React, { useState, useMemo } from 'react';
-import { Compass, ArrowLeft, Search, Filter, ExternalLink, Sparkles, TrendingUp, UserPlus, BookOpen } from 'lucide-react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
+import { Compass, ArrowLeft, UserPlus, Search, ExternalLink, RefreshCw, AlertCircle } from 'lucide-react';
 import { OrganizationLayout } from '../../components/organization/OrganizationLayout';
 import { useRouter } from '../../router/Router';
 import { useOrganizationOnboarding } from '../../components/organization-onboarding/OrganizationOnboardingContext';
-import { mockOrganizationProfile } from '../../data/organizationData';
 import { defaultPlanningScenarios, getPlanningScenarioById, STORAGE_KEY_WORKFORCE_PLANNING } from '../../data/workforcePlanningData';
 import { calculateScenarioMetrics } from '../../utils/workforcePlanning';
 import { PlanningMethodology } from '../../components/workforce-planning/PlanningMethodology';
 import { Button } from '../../components/ui/Button';
+import { api } from '../../services/api';
+import {
+  adaptBackendDepartmentsMap,
+  adaptBackendWorkforceSkills,
+  adaptBackendFutureSkills,
+  adaptBackendScenario,
+} from '../../utils/organizationWorkspaceAdapter';
 
 export const WorkforcePlanningSkillsPage = () => {
   const { navigate } = useRouter();
   const { data: onboardingData } = useOrganizationOnboarding();
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('All');
+  const [departments, setDepartments] = useState([]);
+  const [workforceSkills, setWorkforceSkills] = useState([]);
+  const [futureSkills, setFutureSkills] = useState([]);
+  const [backendScenario, setBackendScenario] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(null);
+
+  const fetchData = useCallback(async () => {
+    setLoading(true);
+    setLoadError(null);
+    try {
+      const [deptRes, wfRes, fsRes, scRes] = await Promise.all([
+        api.organization.getDepartments().catch(() => null),
+        api.organization.getWorkforce().catch(() => null),
+        api.organization.getFutureSkills().catch(() => null),
+        api.organization.getScenarios({ status: 'ACTIVE', limit: 1 }).catch(() => null),
+      ]);
+      setDepartments(deptRes?.data?.departments || deptRes?.data?.items || []);
+      setWorkforceSkills(wfRes?.data?.skills || wfRes?.data?.items || []);
+      setFutureSkills(fsRes?.data?.futureSkills || fsRes?.data?.items || []);
+      const sc = scRes?.data?.scenarios?.[0] || scRes?.data?.items?.[0];
+      if (sc) setBackendScenario(adaptBackendScenario(sc));
+    } catch (err) {
+      setLoadError(err?.message || 'Unable to load workforce capability projections.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchData();
+  }, [fetchData]);
 
   // Stored Planning State
   const [storedConfig] = useState(() => {
     try {
       const raw = localStorage.getItem(STORAGE_KEY_WORKFORCE_PLANNING);
       return raw ? JSON.parse(raw) : null;
-    } catch (e) {
+    } catch {
       return null;
     }
   });
 
   const activeScenarioId = storedConfig?.activeScenarioId || defaultPlanningScenarios[0].id;
-  const horizonMonths = storedConfig?.horizonMonths || 24;
+  const horizonMonths = backendScenario?.horizonMonths || storedConfig?.horizonMonths || 24;
 
   const activeScenario = useMemo(() => {
+    if (backendScenario) return backendScenario;
     const base = getPlanningScenarioById(activeScenarioId);
-    if (storedConfig?.customScenarios && storedConfig.customScenarios[activeScenarioId]) {
-      return {
-        ...base,
-        ...storedConfig.customScenarios[activeScenarioId],
-      };
+    if (storedConfig?.customScenarios?.[activeScenarioId]) {
+      return { ...base, ...storedConfig.customScenarios[activeScenarioId] };
     }
     return base;
-  }, [activeScenarioId, storedConfig]);
+  }, [activeScenarioId, storedConfig, backendScenario]);
 
   const effectiveOrgData = useMemo(() => ({
-    ...mockOrganizationProfile,
     ...onboardingData,
-  }), [onboardingData]);
+    workforce: {
+      ...(onboardingData.workforce || {}),
+      departments:
+        departments.length > 0
+          ? adaptBackendDepartmentsMap(departments)
+          : onboardingData.workforce?.departments || {},
+    },
+    currentSkills:
+      workforceSkills.length > 0
+        ? adaptBackendWorkforceSkills(workforceSkills)
+        : onboardingData.currentSkills || [],
+    futureSkills:
+      futureSkills.length > 0
+        ? adaptBackendFutureSkills(futureSkills)
+        : onboardingData.futureSkills || [],
+  }), [onboardingData, departments, workforceSkills, futureSkills]);
 
   const metrics = useMemo(() => {
     return calculateScenarioMetrics(activeScenario, horizonMonths, effectiveOrgData);

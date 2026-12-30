@@ -7,7 +7,7 @@ import { getPlanningOverview } from './workforcePlanning.service.js';
 import { getGrowthOverview } from './organizationGrowth.service.js';
 import { getCompensationOverview } from './compensation.service.js';
 
-export const getOrganizationDashboard = async (organizationId) => {
+export const getOrganizationDashboard = async (organizationId, { includeCompensation = true } = {}) => {
   const [
     snapshot,
     skillIntelligence,
@@ -27,7 +27,7 @@ export const getOrganizationDashboard = async (organizationId) => {
     getShortlist(organizationId, { limit: 5 }),
     getPlanningOverview(organizationId),
     getGrowthOverview(organizationId),
-    getCompensationOverview(organizationId),
+    includeCompensation ? getCompensationOverview(organizationId) : Promise.resolve(null),
   ]);
 
   return {
@@ -63,10 +63,13 @@ export const getOrganizationDashboard = async (organizationId) => {
       capability: growth.capabilityDevelopment,
       milestonesSummary: growth.milestonesSummary,
     },
-    compensation: {
-      averageRange: compensation.overview,
-      topRolePatterns: compensation.rolePatterns.slice(0, 3),
-    },
+    compensation: includeCompensation && compensation
+      ? {
+          averageRange: compensation.overview,
+          topRolePatterns: compensation.rolePatterns.slice(0, 3),
+        }
+      : null,
+    compensationAccessRestricted: !includeCompensation,
     metadata: {
       timestamp: new Date().toISOString(),
       disclaimer: 'Deterministic aggregated organization telemetry. Not individual employee performance scoring.',

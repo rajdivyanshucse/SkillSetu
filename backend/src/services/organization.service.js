@@ -68,6 +68,10 @@ export const getProfile = async (organizationId) => {
     description: org.description,
     website: org.website,
     status: org.status,
+    organizationType: org.organizationType || null,
+    onboardingCompleted: Boolean(org.onboardingCompleted),
+    onboardingCompletedAt: org.onboardingCompletedAt || null,
+    onboardingMetadata: org.onboardingMetadata || null,
     completeness,
     createdAt: org.createdAt,
     updatedAt: org.updatedAt,
@@ -77,8 +81,18 @@ export const getProfile = async (organizationId) => {
 };
 
 export const createProfile = async (userId, data) => {
+  const existingMembership = await prisma.organizationMember.findFirst({
+    where: { userId, status: 'ACTIVE' },
+    include: { organization: true },
+  });
+  if (existingMembership) {
+    if (!existingMembership.organization?.onboardingCompleted) {
+      return updateProfile(existingMembership.organizationId, data, userId);
+    }
+    throw ApiError.conflict('User already belongs to an active organization', 'ORGANIZATION_ALREADY_EXISTS');
+  }
+
   const compSize = data.companySize || data.size || '11-50';
-  // Check if organization with same name exists or if user already has an organization
   const existingOrg = await prisma.organization.findFirst({
     where: { name: data.name },
   });
@@ -96,6 +110,10 @@ export const createProfile = async (userId, data) => {
       location: data.location || null,
       description: data.description || null,
       website: data.website || null,
+      organizationType: data.organizationType || null,
+      onboardingCompleted: Boolean(data.onboardingCompleted ?? false),
+      onboardingCompletedAt: data.onboardingCompleted ? new Date() : null,
+      onboardingMetadata: data.onboardingMetadata || null,
       status: 'ACTIVE',
     },
   });
@@ -120,7 +138,7 @@ export const createProfile = async (userId, data) => {
   return getProfile(org.id);
 };
 
-export const updateProfile = async (organizationId, data, userId = null) => {
+export const updateProfile = async (organizationId, data = {}, userId = null) => {
   const existing = await prisma.organization.findUnique({
     where: { id: organizationId },
   });
@@ -130,19 +148,45 @@ export const updateProfile = async (organizationId, data, userId = null) => {
   }
 
   const compSize = data.companySize || data.size;
+  const updateData = {};
+
+  if (data.name !== undefined && String(data.name || '').trim()) {
+    updateData.name = data.name.trim();
+  }
+  if (data.legalName !== undefined) updateData.legalName = data.legalName;
+  if (data.industry !== undefined && String(data.industry || '').trim()) {
+    updateData.industry = data.industry.trim();
+  }
+  if (compSize) updateData.companySize = compSize;
+  if (data.location !== undefined) updateData.location = data.location;
+  if (data.description !== undefined) updateData.description = data.description;
+  if (data.website !== undefined) updateData.website = data.website;
+  if (data.status !== undefined) updateData.status = data.status;
+  if (data.organizationType !== undefined) updateData.organizationType = data.organizationType;
+
+  if (data.onboardingMetadata !== undefined && data.onboardingMetadata !== null) {
+    updateData.onboardingMetadata = {
+      ...(existing.onboardingMetadata && typeof existing.onboardingMetadata === 'object'
+        ? existing.onboardingMetadata
+        : {}),
+      ...data.onboardingMetadata,
+    };
+  }
+
+  if (data.onboardingCompleted !== undefined) {
+    updateData.onboardingCompleted = Boolean(data.onboardingCompleted);
+    if (updateData.onboardingCompleted) {
+      updateData.onboardingCompletedAt = data.onboardingCompletedAt
+        ? new Date(data.onboardingCompletedAt)
+        : existing.onboardingCompletedAt || new Date();
+    } else if (data.onboardingCompletedAt === null) {
+      updateData.onboardingCompletedAt = null;
+    }
+  }
 
   const updated = await prisma.organization.update({
     where: { id: organizationId },
-    data: {
-      ...(data.name && { name: data.name }),
-      ...(data.legalName !== undefined && { legalName: data.legalName }),
-      ...(data.industry && { industry: data.industry }),
-      ...(compSize && { companySize: compSize }),
-      ...(data.location !== undefined && { location: data.location }),
-      ...(data.description !== undefined && { description: data.description }),
-      ...(data.website !== undefined && { website: data.website }),
-      ...(data.status && { status: data.status }),
-    },
+    data: updateData,
   });
 
   if (userId) {

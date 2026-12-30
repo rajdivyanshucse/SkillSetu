@@ -29,10 +29,18 @@ export const getMemberById = async (req, res, next) => {
 
 export const createMember = async (req, res, next) => {
   try {
-    const member = await organizationMemberService.createMember(req.organization.id, req.body, req.user.id);
+    const member = await organizationMemberService.createMember(
+      req.organization.id,
+      req.body,
+      req.user.id,
+      req.organizationMember
+    );
     return sendSuccess(res, {
       statusCode: 201,
-      message: 'Member added to organization successfully',
+      message:
+        member.status === 'PENDING'
+          ? 'Organization invitation recorded successfully'
+          : 'Member added to organization successfully',
       data: { member },
     });
   } catch (error) {
@@ -46,7 +54,8 @@ export const updateMember = async (req, res, next) => {
       req.organization.id,
       req.params.memberId,
       req.body,
-      req.user.id
+      req.user.id,
+      req.organizationMember
     );
     return sendSuccess(res, {
       statusCode: 200,
@@ -63,12 +72,60 @@ export const deleteMember = async (req, res, next) => {
     const result = await organizationMemberService.deleteMember(
       req.organization.id,
       req.params.memberId,
-      req.user.id
+      req.user.id,
+      req.organizationMember
     );
     return sendSuccess(res, {
       statusCode: 200,
       message: result.message,
       data: { memberId: result.id },
+    });
+  } catch (error) {
+    return next(error);
+  }
+};
+
+export const getMyInvitations = async (req, res, next) => {
+  try {
+    const invitations = await organizationMemberService.getPendingInvitationsForUser(req.user.id);
+    return sendSuccess(res, {
+      statusCode: 200,
+      message: 'Pending organization invitations retrieved',
+      data: { invitations },
+    });
+  } catch (error) {
+    return next(error);
+  }
+};
+
+export const acceptInvitation = async (req, res, next) => {
+  try {
+    const result = await organizationMemberService.respondToInvitation(
+      req.user.id,
+      req.params.memberId,
+      true
+    );
+    return sendSuccess(res, {
+      statusCode: 200,
+      message: 'Organization invitation accepted',
+      data: result,
+    });
+  } catch (error) {
+    return next(error);
+  }
+};
+
+export const rejectInvitation = async (req, res, next) => {
+  try {
+    const result = await organizationMemberService.respondToInvitation(
+      req.user.id,
+      req.params.memberId,
+      false
+    );
+    return sendSuccess(res, {
+      statusCode: 200,
+      message: 'Organization invitation declined',
+      data: result,
     });
   } catch (error) {
     return next(error);
@@ -81,4 +138,7 @@ export default {
   createMember,
   updateMember,
   deleteMember,
+  getMyInvitations,
+  acceptInvitation,
+  rejectInvitation,
 };

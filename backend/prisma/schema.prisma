@@ -373,6 +373,10 @@ model Organization {
   description String?  @db.Text
   website     String?
   status      String   @default("ACTIVE")
+  organizationType      String?
+  onboardingCompleted   Boolean   @default(false)
+  onboardingCompletedAt DateTime?
+  onboardingMetadata    Json?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 

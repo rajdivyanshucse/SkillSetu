@@ -166,7 +166,7 @@ export const TalentComparison = ({
                 {candidates.map((c) => (
                   <td key={c.id} className="p-4 border-l border-surface-border">
                     <span className="font-semibold text-charcoal-900">{c.experienceYears} Years</span>
-                    <span className="text-[11px] text-charcoal-500 block">({c.education.split(',')[0]})</span>
+                    <span className="text-[11px] text-charcoal-500 block">({(c.education || 'Engineering').split(',')[0]})</span>
                   </td>
                 ))}
               </tr>

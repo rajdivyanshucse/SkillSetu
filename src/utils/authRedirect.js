@@ -6,6 +6,10 @@
 export const resolvePostLoginRoute = (user, { isNewUser = false } = {}) => {
   if (!user) return '/login';
   if (user.accountType === 'ORGANIZATION') {
+    const primaryOrg = user.organizationMemberships?.[0]?.organization;
+    if (isNewUser && primaryOrg && primaryOrg.onboardingCompleted === false) {
+      return '/organization/onboarding/start';
+    }
     return '/organization';
   }
 

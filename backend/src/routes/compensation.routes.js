@@ -15,20 +15,20 @@ router.use(requireAccountType('ORGANIZATION'));
 
 router.get(
   '/',
-  requireOrganizationAccess('Viewer'),
+  requireOrganizationAccess('Editor'),
   validate(compQuerySchema),
   compensationController.getCompensationOverview
 );
 
 router.get(
   '/locations',
-  requireOrganizationAccess('Viewer'),
+  requireOrganizationAccess('Editor'),
   compensationController.getLocationCompensation
 );
 
 router.get(
   '/roles/:roleId',
-  requireOrganizationAccess('Viewer'),
+  requireOrganizationAccess('Editor'),
   validate(roleCompParamSchema),
   compensationController.getRoleCompensation
 );

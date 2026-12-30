@@ -1,21 +1,50 @@
-import React, { useState } from 'react';
-import { CalendarCheck, Layers, TrendingUp, Check } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { Check } from 'lucide-react';
 import SettingsLayout from '../../components/settings/SettingsLayout';
 import SettingsHeader from '../../components/settings/SettingsHeader';
 import SettingsSection from '../../components/settings/SettingsSection';
 import SettingsSaveBar from '../../components/settings/SettingsSaveBar';
 import PreferenceRadioGroup from '../../components/settings/PreferenceRadioGroup';
-import { Select } from '../../components/ui/Select';
 import { useToast } from '../../components/ui/Toast';
+import { useAuth } from '../../context/AuthContext';
+import api from '../../services/api';
 import { getStoredOrgWorkforcePreferences, saveOrgWorkforcePreferences } from '../../utils/settingsIntelligence';
 
 export const OrganizationWorkforceSettingsPage = () => {
   const { addToast } = useToast();
+  const { user, isAuthenticated, refreshUser } = useAuth();
   const initialPrefs = getStoredOrgWorkforcePreferences();
 
   const [prefs, setPrefs] = useState(initialPrefs);
+  const [savedSnapshot, setSavedSnapshot] = useState(initialPrefs);
   const [hasChanges, setHasChanges] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    if (!isAuthenticated || user?.accountType !== 'ORGANIZATION' || !api.getToken()) {
+      return () => {
+        active = false;
+      };
+    }
+
+    api.organization
+      .getProfile()
+      .then((res) => {
+        if (!active) return;
+        const wfPrefs = res?.data?.profile?.onboardingMetadata?.workforcePreferences;
+        if (wfPrefs && typeof wfPrefs === 'object') {
+          const merged = { ...initialPrefs, ...wfPrefs };
+          setPrefs(merged);
+          setSavedSnapshot(merged);
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+    };
+  }, [isAuthenticated, user?.accountType]);
 
   const handleChange = (field, value) => {
     setPrefs((prev) => ({ ...prev, [field]: value }));
@@ -30,22 +59,38 @@ export const OrganizationWorkforceSettingsPage = () => {
     handleChange('primaryAreas', updated);
   };
 
-  const handleSave = () => {
+  const handleSave = async () => {
     setIsSaving(true);
-    setTimeout(() => {
+    try {
+      if (isAuthenticated && user?.accountType === 'ORGANIZATION' && api.getToken()) {
+        await api.organization.updateProfile({
+          onboardingMetadata: {
+            workforcePreferences: prefs,
+          },
+        });
+        await refreshUser();
+      }
       saveOrgWorkforcePreferences(prefs);
-      setIsSaving(false);
+      setSavedSnapshot(prefs);
       setHasChanges(false);
       addToast({
         title: 'Workforce Planning Preferences Saved',
-        message: 'Default horizons and scenario parameters updated for Workforce Planning modeling.',
+        message: 'Default horizons and scenario parameters persisted to organization settings.',
         type: 'success',
       });
-    }, 400);
+    } catch (err) {
+      addToast({
+        title: 'Save Failed',
+        message: err.message || 'Unable to save workforce preferences (Editor/Admin required).',
+        type: 'error',
+      });
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   const handleCancel = () => {
-    setPrefs(initialPrefs);
+    setPrefs(savedSnapshot);
     setHasChanges(false);
   };
 

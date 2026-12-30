@@ -2,14 +2,23 @@ import prisma from '../config/db.js';
 
 export const getGrowthOverview = async (organizationId) => {
   const [learningPrograms, roadmapActions, futureSkills] = await Promise.all([
-    prisma.organizationLearningProgram.findMany({ where: { organizationId } }),
-    prisma.planningRoadmapAction.findMany({ where: { organizationId } }),
+    prisma.organizationLearningProgram.findMany({ where: { organizationId }, include: { targetSkill: true } }),
+    prisma.planningRoadmapAction.findMany({ where: { organizationId }, include: { skill: true, department: true } }),
     prisma.futureSkill.findMany({ where: { organizationId } }),
   ]);
 
   const totalEnrolled = learningPrograms.reduce((acc, p) => acc + (p.enrolledCount || 0), 0);
   const totalCompleted = learningPrograms.reduce((acc, p) => acc + (p.completedCount || 0), 0);
-  const developmentCoveragePct = totalEnrolled > 0 ? Math.min(100, Math.round((totalCompleted / totalEnrolled) * 100)) : 65;
+  const developmentCoveragePct =
+    totalEnrolled > 0 ? Math.min(100, Math.round((totalCompleted / totalEnrolled) * 100)) : 0;
+
+  const completedActions = roadmapActions.filter(
+    (a) => a.status === 'COMPLETED' || (a.progressPct || 0) >= 100
+  ).length;
+  const inProgressActions = roadmapActions.filter(
+    (a) => a.status === 'IN_PROGRESS' && (a.progressPct || 0) < 100
+  ).length;
+  const totalActions = roadmapActions.length;
 
   return {
     developmentActivity: {
@@ -23,55 +32,72 @@ export const getGrowthOverview = async (organizationId) => {
       strategicReadinessTracks: futureSkills.length,
     },
     milestonesSummary: {
-      inProgressMilestones: 8,
-      completedMilestones: 14,
-      targetCompletionRatePct: 78,
+      inProgressMilestones: inProgressActions,
+      completedMilestones: completedActions,
+      targetCompletionRatePct:
+        totalActions > 0 ? Math.round((completedActions / totalActions) * 100) : 0,
     },
-    methodologyNote: 'Workforce capability development intelligence. Measures organizational learning and development telemetry, not individual employee productivity rankings.',
+    methodologyNote:
+      'Workforce capability development intelligence derived from persisted organizational programs and planning actions. Measures organizational development telemetry, not individual employee productivity rankings.',
   };
 };
 
 export const getMilestones = async (organizationId, query = {}) => {
   const page = Number(query.page) || 1;
   const limit = Math.min(100, Number(query.limit) || 20);
+  const skip = (page - 1) * limit;
 
-  const organizationMilestones = [
-    {
-      id: 'ms-org-001',
-      title: 'Kubernetes Container Orchestration Infrastructure Readiness',
-      skillArea: 'Kubernetes',
-      department: 'Cloud Infrastructure & DevOps',
-      targetTimeline: 'Q2',
-      status: 'IN_PROGRESS',
-      progressPct: 65,
-    },
-    {
-      id: 'ms-org-002',
-      title: 'PostgreSQL Database Indexing & Query Tuning Certification',
-      skillArea: 'PostgreSQL',
-      department: 'Engineering',
-      targetTimeline: 'Q1',
-      status: 'COMPLETED',
-      progressPct: 100,
-    },
-    {
-      id: 'ms-org-003',
-      title: 'Modern Distributed Microservices Architecture Shift',
-      skillArea: 'Node.js',
-      department: 'Engineering',
-      targetTimeline: 'Q3',
-      status: 'IN_PROGRESS',
-      progressPct: 40,
-    },
+  const [roadmapActions, learningPrograms] = await Promise.all([
+    prisma.planningRoadmapAction.findMany({
+      where: { organizationId },
+      include: { skill: true, department: true },
+    }),
+    prisma.organizationLearningProgram.findMany({
+      where: { organizationId },
+      include: { targetSkill: true },
+    }),
+  ]);
+
+  const milestones = [
+    ...roadmapActions.map((act) => ({
+      id: act.id,
+      organizationId,
+      title: act.title,
+      skillArea: act.skill?.name || 'Cross-Functional',
+      department: act.department?.name || 'Organization-Wide',
+      targetTimeline: act.timeframe || 'Active',
+      status: act.status || 'IN_PROGRESS',
+      progressPct: Number(act.progressPct || 0),
+      source: 'PLANNING_ROADMAP_ACTION',
+    })),
+    ...learningPrograms.map((prog) => {
+      const pct =
+        prog.enrolledCount > 0
+          ? Math.min(100, Math.round((prog.completedCount / prog.enrolledCount) * 100))
+          : 0;
+      return {
+        id: prog.id,
+        organizationId,
+        title: prog.title,
+        skillArea: prog.targetSkill?.name || 'Cross-Functional',
+        department: 'Workforce Learning',
+        targetTimeline: prog.status === 'ACTIVE' ? 'Ongoing' : prog.status,
+        status: pct >= 100 ? 'COMPLETED' : prog.status === 'ACTIVE' ? 'IN_PROGRESS' : prog.status,
+        progressPct: pct,
+        source: 'ORGANIZATION_LEARNING_PROGRAM',
+      };
+    }),
   ];
 
+  const sliced = milestones.slice(skip, skip + limit);
+
   return {
-    items: organizationMilestones,
+    items: sliced,
     pagination: {
       page,
       limit,
-      total: organizationMilestones.length,
-      totalPages: 1,
+      total: milestones.length,
+      totalPages: Math.ceil(milestones.length / limit) || 1,
     },
   };
 };
@@ -79,33 +105,33 @@ export const getMilestones = async (organizationId, query = {}) => {
 export const getProjects = async (organizationId, query = {}) => {
   const page = Number(query.page) || 1;
   const limit = Math.min(100, Number(query.limit) || 20);
+  const skip = (page - 1) * limit;
 
-  const projects = [
-    {
-      id: 'proj-org-001',
-      title: 'Multi-Region High-Availability Gateway',
-      skills: ['AWS Cloud', 'Docker', 'Kubernetes'],
-      department: 'Cloud Infrastructure & DevOps',
-      status: 'IN_PROGRESS',
-      demonstratedCapabilityBoost: '+24%',
-    },
-    {
-      id: 'proj-org-002',
-      title: 'Real-time Event Processing Engine',
-      skills: ['Node.js', 'PostgreSQL', 'REST APIs'],
-      department: 'Engineering',
-      status: 'COMPLETED',
-      demonstratedCapabilityBoost: '+18%',
-    },
-  ];
+  const roadmapActions = await prisma.planningRoadmapAction.findMany({
+    where: { organizationId },
+    include: { skill: true, department: true },
+  });
+
+  const projects = roadmapActions.map((act) => ({
+    id: act.id,
+    organizationId,
+    title: act.title,
+    skills: act.skill?.name ? [act.skill.name] : [],
+    department: act.department?.name || 'Cross-Departmental',
+    status: act.status || 'IN_PROGRESS',
+    progressPct: Number(act.progressPct || 0),
+    actionType: act.actionType,
+  }));
+
+  const sliced = projects.slice(skip, skip + limit);
 
   return {
-    items: projects,
+    items: sliced,
     pagination: {
       page,
       limit,
       total: projects.length,
-      totalPages: 1,
+      totalPages: Math.ceil(projects.length / limit) || 1,
     },
   };
 };

@@ -1,39 +1,31 @@
-import React, { useState, useMemo } from 'react';
-import { Bookmark, ArrowLeft, Search, Filter, Sparkles, ArrowRight, Trash2, GitCompare } from 'lucide-react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
+import { Bookmark, ArrowLeft, Search, ArrowRight, Trash2, GitCompare, AlertCircle, RefreshCw } from 'lucide-react';
 import { OrganizationLayout } from '../../components/organization/OrganizationLayout';
 import { useRouter } from '../../router/Router';
-import { mockCandidates, STORAGE_KEY_TALENT_SHORTLIST, STORAGE_KEY_TALENT_COMPARE } from '../../data/talentData';
+import { STORAGE_KEY_TALENT_COMPARE } from '../../data/talentData';
 import { talentRoles, getTalentRoleById, STORAGE_KEY_SELECTED_TALENT_ROLE } from '../../data/talentRoleData';
 import { TalentCard } from '../../components/talent/TalentCard';
 import { TargetRoleSelector } from '../../components/talent/TargetRoleSelector';
 import { Button } from '../../components/ui/Button';
 import { useToast } from '../../components/ui/Toast';
+import { api } from '../../services/api';
+import { UUID_REGEX, adaptBackendCandidate, adaptBackendTalentRole } from '../../utils/organizationWorkspaceAdapter';
 
 export const TalentShortlistPage = () => {
   const { navigate } = useRouter();
   const { addToast } = useToast();
 
+  const [roleOptions, setRoleOptions] = useState([]);
+  const [poolCandidates, setPoolCandidates] = useState([]);
+  const [shortlist, setShortlist] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(null);
+
   const [selectedRoleId, setSelectedRoleId] = useState(() => {
     try {
       return localStorage.getItem(STORAGE_KEY_SELECTED_TALENT_ROLE) || talentRoles[0].id;
-    } catch (e) {
+    } catch {
       return talentRoles[0].id;
-    }
-  });
-
-  const activeRole = useMemo(() => getTalentRoleById(selectedRoleId), [selectedRoleId]);
-
-  const [shortlist, setShortlist] = useState(() => {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY_TALENT_SHORTLIST);
-      const parsed = raw ? JSON.parse(raw) : [];
-      // Default initial shortlist if empty for smooth demo
-      if (!parsed || parsed.length === 0) {
-        return ['candidate-001', 'candidate-002', 'candidate-004', 'candidate-006'];
-      }
-      return parsed;
-    } catch (e) {
-      return ['candidate-001', 'candidate-002', 'candidate-004', 'candidate-006'];
     }
   });
 
@@ -41,16 +33,58 @@ export const TalentShortlistPage = () => {
     try {
       const raw = localStorage.getItem(STORAGE_KEY_TALENT_COMPARE);
       return raw ? JSON.parse(raw) : [];
-    } catch (e) {
+    } catch {
       return [];
     }
   });
 
   const [searchQuery, setSearchQuery] = useState('');
 
+  const fetchShortlistData = useCallback(async () => {
+    setLoading(true);
+    setLoadError(null);
+    try {
+      const [rolesRes, shortlistRes, poolRes] = await Promise.all([
+        api.organization.getRoles({ limit: 50 }).catch(() => null),
+        api.organization.getShortlist({ limit: 100 }),
+        api.organization.getTalentPool({ limit: 100 }).catch(() => null),
+      ]);
+
+      const adaptedRoles = (rolesRes?.data?.roles || rolesRes?.data?.items || [])
+        .map(adaptBackendTalentRole)
+        .filter(Boolean);
+      setRoleOptions(adaptedRoles);
+      if (adaptedRoles.length > 0 && !UUID_REGEX.test(String(selectedRoleId || ''))) {
+        setSelectedRoleId(adaptedRoles[0].id);
+      }
+
+      const slItems = shortlistRes?.data?.items || [];
+      setShortlist(slItems.map((i) => i.candidateId).filter(Boolean));
+
+      const poolItems = (poolRes?.data?.candidates || poolRes?.data?.items || [])
+        .map(adaptBackendCandidate)
+        .filter(Boolean);
+      setPoolCandidates(poolItems);
+    } catch (err) {
+      setLoadError(err?.message || 'Unable to load organization shortlist.');
+    } finally {
+      setLoading(false);
+    }
+  }, [selectedRoleId]);
+
+  useEffect(() => {
+    fetchShortlistData();
+  }, [fetchShortlistData]);
+
+  const effectiveRoles = roleOptions.length > 0 ? roleOptions : talentRoles;
+  const activeRole = useMemo(
+    () => effectiveRoles.find((r) => r.id === selectedRoleId) || effectiveRoles[0] || getTalentRoleById(selectedRoleId),
+    [effectiveRoles, selectedRoleId]
+  );
+
   const shortlistedCandidates = useMemo(() => {
     return shortlist
-      .map((id) => mockCandidates.find((c) => c.id === id))
+      .map((id) => poolCandidates.find((c) => c.id === id))
       .filter(Boolean)
       .filter((candidate) => {
         if (!searchQuery.trim()) return true;
@@ -61,15 +95,24 @@ export const TalentShortlistPage = () => {
           candidate.location.toLowerCase().includes(q)
         );
       });
-  }, [shortlist, searchQuery]);
+  }, [shortlist, poolCandidates, searchQuery]);
 
-  const handleClearShortlist = () => {
-    setShortlist([]);
-    try {
-      localStorage.setItem(STORAGE_KEY_TALENT_SHORTLIST, JSON.stringify([]));
-    } catch (e) {
-      console.warn('Failed to clear shortlist in localStorage:', e);
+  const handleClearShortlist = async () => {
+    const backendIds = shortlist.filter((id) => UUID_REGEX.test(String(id || '')));
+    if (backendIds.length > 0) {
+      try {
+        await Promise.all(backendIds.map((id) => api.organization.removeFromShortlist(id)));
+      } catch (err) {
+        addToast({
+          title: 'Clear Shortlist Failed',
+          message: err?.message || 'Unable to remove one or more shortlisted candidates.',
+          type: 'error',
+          duration: 3000,
+        });
+        return;
+      }
     }
+    setShortlist([]);
     addToast({
       title: 'Shortlist Cleared',
       message: 'All candidates have been removed from your saved shortlist.',
@@ -138,9 +181,23 @@ export const TalentShortlistPage = () => {
           </div>
         </div>
 
+        {loadError && (
+          <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-between text-xs text-amber-900">
+            <span className="flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 text-amber-600" />
+              {loadError}
+            </span>
+            <Button variant="outline" size="xs" onClick={fetchShortlistData} className="cursor-pointer">
+              <RefreshCw className="w-3 h-3 mr-1" />
+              Retry
+            </Button>
+          </div>
+        )}
+
         {/* Target Role Selector */}
         <TargetRoleSelector
-          selectedRoleId={selectedRoleId}
+          selectedRoleId={activeRole?.id}
+          roles={effectiveRoles}
           onSelectRole={setSelectedRoleId}
         />
 
@@ -159,7 +216,11 @@ export const TalentShortlistPage = () => {
         )}
 
         {/* Candidates Grid or Empty State */}
-        {shortlistedCandidates.length === 0 ? (
+        {loading ? (
+          <div className="p-10 text-center rounded-2xl border border-surface-border bg-surface text-xs text-charcoal-500">
+            Loading persisted shortlist...
+          </div>
+        ) : shortlistedCandidates.length === 0 ? (
           <div className="p-12 text-center rounded-2xl border border-surface-border bg-surface max-w-md mx-auto my-8 space-y-4">
             <div className="w-12 h-12 rounded-full bg-accent-50 text-accent-700 border border-accent-200 flex items-center justify-center mx-auto">
               <Bookmark className="w-6 h-6" />

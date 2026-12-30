@@ -1,5 +1,5 @@
-import React, { useState, useMemo } from 'react';
-import { Sparkles, ArrowLeft, Sliders, ShieldCheck, Check } from 'lucide-react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
+import { ArrowLeft, Sliders, RefreshCw, AlertCircle } from 'lucide-react';
 import { OrganizationLayout } from '../../components/organization/OrganizationLayout';
 import { useRouter } from '../../router/Router';
 import { defaultPlanningScenarios, getPlanningScenarioById, STORAGE_KEY_WORKFORCE_PLANNING } from '../../data/workforcePlanningData';
@@ -9,16 +9,29 @@ import { ScenarioConfigurator } from '../../components/workforce-planning/Scenar
 import { ScenarioAssumptions } from '../../components/workforce-planning/ScenarioAssumptions';
 import { Button } from '../../components/ui/Button';
 import { useToast } from '../../components/ui/Toast';
+import { api } from '../../services/api';
+import { UUID_REGEX, adaptBackendScenario } from '../../utils/organizationWorkspaceAdapter';
+
+const horizonToEnum = (months) => {
+  if (Number(months) <= 6) return 'MONTHS_6';
+  if (Number(months) <= 12) return 'MONTHS_12';
+  if (Number(months) >= 36) return 'MONTHS_36';
+  return 'MONTHS_24';
+};
 
 export const WorkforcePlanningScenariosPage = () => {
   const { navigate } = useRouter();
   const { addToast } = useToast();
 
+  const [backendScenarios, setBackendScenarios] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(null);
+
   const [storedConfig, setStoredConfig] = useState(() => {
     try {
       const raw = localStorage.getItem(STORAGE_KEY_WORKFORCE_PLANNING);
       return raw ? JSON.parse(raw) : null;
-    } catch (e) {
+    } catch {
       return null;
     }
   });
@@ -26,41 +39,109 @@ export const WorkforcePlanningScenariosPage = () => {
   const [activeScenarioId, setActiveScenarioId] = useState(
     storedConfig?.activeScenarioId || defaultPlanningScenarios[0].id
   );
-
   const [configuratorOpen, setConfiguratorOpen] = useState(false);
 
-  const activeScenario = useMemo(() => {
-    const base = getPlanningScenarioById(activeScenarioId);
-    if (storedConfig?.customScenarios && storedConfig.customScenarios[activeScenarioId]) {
-      return {
-        ...base,
-        ...storedConfig.customScenarios[activeScenarioId],
-      };
+  const fetchScenarios = useCallback(async () => {
+    setLoading(true);
+    setLoadError(null);
+    try {
+      const res = await api.organization.getScenarios({ limit: 50 });
+      const rows = (res?.data?.scenarios || res?.data?.items || [])
+        .map(adaptBackendScenario)
+        .filter(Boolean);
+      setBackendScenarios(rows);
+      if (rows.length > 0) {
+        const active = rows.find((r) => r.status === 'ACTIVE') || rows[0];
+        setActiveScenarioId(active.id);
+      }
+    } catch (err) {
+      setLoadError(err?.message || 'Unable to load persisted planning scenarios.');
+    } finally {
+      setLoading(false);
     }
-    return base;
-  }, [activeScenarioId, storedConfig]);
+  }, []);
 
-  const handleSelectScenario = (id) => {
+  useEffect(() => {
+    fetchScenarios();
+  }, [fetchScenarios]);
+
+  const scenarioOptions = useMemo(
+    () => (backendScenarios.length > 0 ? backendScenarios : defaultPlanningScenarios),
+    [backendScenarios]
+  );
+
+  const activeScenario = useMemo(() => {
+    const found = scenarioOptions.find((s) => s.id === activeScenarioId) || scenarioOptions[0];
+    if (found) {
+      const custom = storedConfig?.customScenarios?.[found.id];
+      return custom ? { ...found, ...custom } : found;
+    }
+    return getPlanningScenarioById(activeScenarioId);
+  }, [activeScenarioId, scenarioOptions, storedConfig]);
+
+  const handleSelectScenario = async (id) => {
     setActiveScenarioId(id);
-    const updated = {
-      ...(storedConfig || {}),
-      activeScenarioId: id,
-    };
+    if (UUID_REGEX.test(id)) {
+      try {
+        await api.organization.updateScenario(id, { status: 'ACTIVE' });
+        await fetchScenarios();
+      } catch (err) {
+        addToast({
+          title: 'Activation Notice',
+          message: err?.message || 'Selected locally.',
+          type: 'warning',
+          duration: 3000,
+        });
+      }
+    }
+    const updated = { ...(storedConfig || {}), activeScenarioId: id };
     try {
       localStorage.setItem(STORAGE_KEY_WORKFORCE_PLANNING, JSON.stringify(updated));
-    } catch (e) {
-      console.warn('Failed to save selected scenario to localStorage:', e);
+    } catch {
+      // ignore
     }
     setStoredConfig(updated);
+    const target = scenarioOptions.find((s) => s.id === id) || getPlanningScenarioById(id);
     addToast({
       title: 'Planning Scenario Activated',
-      message: `${getPlanningScenarioById(id).name} is now the primary active scenario.`,
+      message: `${target.name} is now the active planning scenario.`,
       type: 'success',
       duration: 3000,
     });
   };
 
-  const handleSaveConfiguration = (customizedScenario) => {
+  const handleSaveConfiguration = async (customizedScenario) => {
+    const months = customizedScenario.horizonMonths || 24;
+    const growthPct = Math.round((customizedScenario.growthRate || 0.15) * 100);
+    const demandPct = Math.round(((customizedScenario.skillDemandMultiplier || 1.2) - 1) * 100);
+
+    try {
+      const payload = {
+        name: customizedScenario.name || 'Custom Planning Scenario',
+        description: customizedScenario.description || 'Calibrated organizational scenario',
+        planningHorizon: horizonToEnum(months),
+        workforceGrowthPct: growthPct,
+        skillDemandChangePct: demandPct,
+        targetTimeline: `${months} Months`,
+      };
+      if (UUID_REGEX.test(customizedScenario.id)) {
+        await api.organization.updateScenario(customizedScenario.id, payload);
+      } else {
+        const res = await api.organization.createScenario(payload);
+        if (res?.data?.id) {
+          setActiveScenarioId(res.data.id);
+        }
+      }
+      await fetchScenarios();
+    } catch (err) {
+      addToast({
+        title: 'Scenario Sync Error',
+        message: err?.message || 'Failed to save scenario to backend.',
+        type: 'warning',
+        duration: 3500,
+      });
+    }
+
     const updated = {
       ...(storedConfig || {}),
       activeScenarioId: customizedScenario.id,
@@ -71,11 +152,10 @@ export const WorkforcePlanningScenariosPage = () => {
     };
     try {
       localStorage.setItem(STORAGE_KEY_WORKFORCE_PLANNING, JSON.stringify(updated));
-    } catch (e) {
-      console.warn('Failed to save configuration to localStorage:', e);
+    } catch {
+      // ignore
     }
     setStoredConfig(updated);
-    setActiveScenarioId(customizedScenario.id);
   };
 
   return (
@@ -125,22 +205,41 @@ export const WorkforcePlanningScenariosPage = () => {
           </div>
         </div>
 
-        {/* 4 Scenario Cards Grid */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {defaultPlanningScenarios.map((sc) => (
-            <ScenarioCard
-              key={sc.id}
-              scenario={sc}
-              isSelected={sc.id === activeScenarioId}
-              onSelect={handleSelectScenario}
-            />
-          ))}
-        </div>
+        {loadError && (
+          <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-between text-xs text-amber-900">
+            <span className="flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 text-amber-600" />
+              {loadError}
+            </span>
+            <Button variant="outline" size="xs" onClick={fetchScenarios} className="cursor-pointer">
+              <RefreshCw className="w-3 h-3 mr-1" />
+              Retry
+            </Button>
+          </div>
+        )}
+
+        {/* Scenario Cards Grid */}
+        {loading ? (
+          <div className="p-8 text-center rounded-2xl border border-surface-border bg-surface text-xs text-charcoal-500">
+            Loading organization planning scenarios...
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            {scenarioOptions.map((sc) => (
+              <ScenarioCard
+                key={sc.id}
+                scenario={sc}
+                isSelected={sc.id === activeScenario.id}
+                onSelect={handleSelectScenario}
+              />
+            ))}
+          </div>
+        )}
 
         {/* Scenario Side-by-Side Comparison */}
         <ScenarioComparison
-          scenarios={defaultPlanningScenarios}
-          activeScenarioId={activeScenarioId}
+          scenarios={scenarioOptions}
+          activeScenarioId={activeScenario.id}
           onSelectScenario={handleSelectScenario}
         />
 

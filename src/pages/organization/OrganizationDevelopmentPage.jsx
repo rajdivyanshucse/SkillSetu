@@ -1,15 +1,42 @@
-import React from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Link } from '../../router/Router';
+import { useAuth } from '../../context/AuthContext';
 import { OrganizationLayout } from '../../components/organization/OrganizationLayout';
 import OrganizationDevelopmentPrograms from '../../components/growth/OrganizationDevelopmentPrograms';
 import GrowthDisclaimer from '../../components/growth/GrowthDisclaimer';
 import Card from '../../components/ui/Card';
 import Badge from '../../components/ui/Badge';
-import { BookOpen, ArrowLeft, Users, Layers } from 'lucide-react';
-import { ORGANIZATION_DEVELOPMENT_PROGRAMS } from '../../data/growthData';
+import Button from '../../components/ui/Button';
+import { BookOpen, ArrowLeft, Users, Layers, AlertCircle, RefreshCw } from 'lucide-react';
+import api from '../../services/api';
+import { adaptBackendLearningProgram } from '../../utils/organizationWorkspaceAdapter';
 
 export default function OrganizationDevelopmentPage() {
-  const totalParticipants = ORGANIZATION_DEVELOPMENT_PROGRAMS.reduce((acc, curr) => acc + curr.participants, 0);
+  const { user, isAuthenticated } = useAuth();
+  const [programs, setPrograms] = useState([]);
+  const [isLoading, setIsLoading] = useState(false);
+  const [loadError, setLoadError] = useState(null);
+
+  const loadPrograms = useCallback(async () => {
+    if (!isAuthenticated || user?.accountType !== 'ORGANIZATION' || !api.getToken()) return;
+    setIsLoading(true);
+    setLoadError(null);
+    try {
+      const res = await api.organization.getLearningPrograms({ limit: 50 });
+      const rows = res?.data?.items || res?.data?.programs || [];
+      setPrograms(rows.map(adaptBackendLearningProgram));
+    } catch (err) {
+      setLoadError(err?.message || 'Unable to load organization learning programs.');
+    } finally {
+      setIsLoading(false);
+    }
+  }, [isAuthenticated, user?.accountType]);
+
+  useEffect(() => {
+    loadPrograms();
+  }, [loadPrograms]);
+
+  const totalParticipants = programs.reduce((acc, curr) => acc + (curr.participants || 0), 0);
 
   return (
     <OrganizationLayout activeRoute="/organization/growth">
@@ -29,7 +56,7 @@ export default function OrganizationDevelopmentPage() {
                 Learning & Upskilling Programs
               </h1>
               <Badge variant="primary" size="sm">
-                {ORGANIZATION_DEVELOPMENT_PROGRAMS.length} Active Initiatives
+                {programs.length} Active Initiatives
               </Badge>
             </div>
             <p className="text-sm text-charcoal-muted mt-1 max-w-2xl">
@@ -42,10 +69,23 @@ export default function OrganizationDevelopmentPage() {
               <span className="text-[10px] uppercase font-bold text-charcoal-muted tracking-wider block">
                 Total Cohort Participants
               </span>
-              <span className="text-lg font-bold text-warm-brown">{totalParticipants} Engineers</span>
+              <span className="text-lg font-bold text-warm-brown">{totalParticipants} Enrolled</span>
             </div>
           </div>
         </div>
+
+        {loadError && (
+          <Card className="p-3.5 border-amber-200 bg-amber-50 flex items-center justify-between text-xs text-amber-900">
+            <span className="flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 text-amber-600" />
+              {loadError}
+            </span>
+            <Button variant="outline" size="xs" onClick={loadPrograms} className="cursor-pointer">
+              <RefreshCw className="w-3 h-3 mr-1" />
+              Retry
+            </Button>
+          </Card>
+        )}
 
         {/* Program Focus Matrix */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -81,9 +121,15 @@ export default function OrganizationDevelopmentPage() {
         </div>
 
         {/* Full Programs List */}
-        <OrganizationDevelopmentPrograms
-          programs={ORGANIZATION_DEVELOPMENT_PROGRAMS}
-        />
+        {isLoading ? (
+          <Card className="p-8 text-center text-xs text-charcoal-muted">
+            Loading persisted learning & upskilling programs...
+          </Card>
+        ) : (
+          <OrganizationDevelopmentPrograms
+            programs={programs}
+          />
+        )}
 
         <GrowthDisclaimer isOrganization={true} />
       </div>

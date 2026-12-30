@@ -2012,6 +2012,10 @@ class MemoryStore {
         description: data.description || null,
         website: data.website || null,
         status: data.status || 'ACTIVE',
+        organizationType: data.organizationType || null,
+        onboardingCompleted: Boolean(data.onboardingCompleted ?? false),
+        onboardingCompletedAt: data.onboardingCompletedAt ? new Date(data.onboardingCompletedAt) : null,
+        onboardingMetadata: data.onboardingMetadata || null,
         createdAt: new Date(),
         updatedAt: new Date(),
       };
@@ -2058,7 +2062,14 @@ class MemoryStore {
     update: async ({ where, data }) => {
       const existing = this.organizations.get(where.id);
       if (!existing) throw new Error('Organization not found for update');
-      const updated = { ...existing, ...data, updatedAt: new Date() };
+      const updated = {
+        ...existing,
+        ...data,
+        ...(data.onboardingCompletedAt !== undefined && {
+          onboardingCompletedAt: data.onboardingCompletedAt ? new Date(data.onboardingCompletedAt) : null,
+        }),
+        updatedAt: new Date(),
+      };
       this.organizations.set(where.id, updated);
       return { ...updated };
     },

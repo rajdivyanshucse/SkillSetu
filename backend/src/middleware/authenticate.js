@@ -52,6 +52,7 @@ export const authenticate = async (req, res, next) => {
             fullName: true,
             headline: true,
             completeness: true,
+            onboardingCompleted: true,
           },
         },
         organizationMemberships: {
@@ -66,6 +67,7 @@ export const authenticate = async (req, res, next) => {
                 id: true,
                 name: true,
                 industry: true,
+                onboardingCompleted: true,
               },
             },
           },

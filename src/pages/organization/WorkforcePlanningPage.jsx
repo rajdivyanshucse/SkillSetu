@@ -1,13 +1,11 @@
-import React, { useState, useMemo } from 'react';
-import { Sparkles, Sliders, ArrowRight, Layers, Compass, Clock, Building2, Bookmark, TrendingUp } from 'lucide-react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
+import { RefreshCw, AlertCircle, TrendingUp } from 'lucide-react';
 import { OrganizationLayout } from '../../components/organization/OrganizationLayout';
 import { useRouter } from '../../router/Router';
 import { useOrganizationOnboarding } from '../../components/organization-onboarding/OrganizationOnboardingContext';
-import { mockOrganizationProfile } from '../../data/organizationData';
 import {
   defaultPlanningScenarios,
   getPlanningScenarioById,
-  planningHorizons,
   STORAGE_KEY_WORKFORCE_PLANNING,
 } from '../../data/workforcePlanningData';
 import {
@@ -15,6 +13,14 @@ import {
   calculateDepartmentProjections,
   generateWorkforcePlanningInsights,
 } from '../../utils/workforcePlanning';
+import { api } from '../../services/api';
+import {
+  UUID_REGEX,
+  adaptBackendDepartmentsMap,
+  adaptBackendWorkforceSkills,
+  adaptBackendFutureSkills,
+  adaptBackendScenario,
+} from '../../utils/organizationWorkspaceAdapter';
 
 // Components
 import { PlanningHeader } from '../../components/workforce-planning/PlanningHeader';
@@ -29,37 +35,33 @@ import { ScenarioAssumptions } from '../../components/workforce-planning/Scenari
 import { PlanningMethodology } from '../../components/workforce-planning/PlanningMethodology';
 import { ScenarioConfigurator } from '../../components/workforce-planning/ScenarioConfigurator';
 import { Button } from '../../components/ui/Button';
+import { useToast } from '../../components/ui/Toast';
+
+const horizonMonthsToEnum = (months) => {
+  if (Number(months) <= 6) return 'MONTHS_6';
+  if (Number(months) <= 12) return 'MONTHS_12';
+  if (Number(months) >= 36) return 'MONTHS_36';
+  return 'MONTHS_24';
+};
 
 export const WorkforcePlanningPage = () => {
   const { navigate } = useRouter();
+  const { addToast } = useToast();
   const { data: onboardingData } = useOrganizationOnboarding();
 
-  // Merge context data with default mock organization fallback
-  const effectiveOrgData = useMemo(() => ({
-    ...mockOrganizationProfile,
-    ...onboardingData,
-    company: {
-      ...mockOrganizationProfile.company,
-      ...(onboardingData.company || {}),
-    },
-    workforce: {
-      ...mockOrganizationProfile.workforce,
-      ...(onboardingData.workforce || {}),
-    },
-    currentSkills: (onboardingData.currentSkills && onboardingData.currentSkills.length > 0)
-      ? onboardingData.currentSkills
-      : mockOrganizationProfile.currentSkills,
-    futureSkills: (onboardingData.futureSkills && onboardingData.futureSkills.length > 0)
-      ? onboardingData.futureSkills
-      : mockOrganizationProfile.futureSkills,
-  }), [onboardingData]);
+  const [planningOverview, setPlanningOverview] = useState(null);
+  const [backendScenarios, setBackendScenarios] = useState([]);
+  const [departments, setDepartments] = useState([]);
+  const [workforceSkills, setWorkforceSkills] = useState([]);
+  const [futureSkills, setFutureSkills] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(null);
 
-  // Stored Planning State
   const [storedConfig, setStoredConfig] = useState(() => {
     try {
       const raw = localStorage.getItem(STORAGE_KEY_WORKFORCE_PLANNING);
       return raw ? JSON.parse(raw) : null;
-    } catch (e) {
+    } catch {
       return null;
     }
   });
@@ -67,40 +69,138 @@ export const WorkforcePlanningPage = () => {
   const [activeScenarioId, setActiveScenarioId] = useState(
     storedConfig?.activeScenarioId || defaultPlanningScenarios[0].id
   );
-
   const [horizonMonths, setHorizonMonths] = useState(
     storedConfig?.horizonMonths || 24
   );
-
   const [configuratorOpen, setConfiguratorOpen] = useState(false);
 
-  // Active Scenario Object (incorporating customized config if present)
+  const fetchPlanningData = useCallback(async () => {
+    setLoading(true);
+    setLoadError(null);
+    try {
+      const [overviewRes, scenariosRes, deptRes, workforceRes, futureRes] = await Promise.all([
+        api.organization.getPlanningOverview().catch(() => null),
+        api.organization.getScenarios({ limit: 50 }).catch(() => null),
+        api.organization.getDepartments().catch(() => null),
+        api.organization.getWorkforce().catch(() => null),
+        api.organization.getFutureSkills().catch(() => null),
+      ]);
+
+      if (overviewRes?.data) setPlanningOverview(overviewRes.data.planning || overviewRes.data);
+      const scenarios = scenariosRes?.data?.scenarios || scenariosRes?.data?.items || [];
+      setBackendScenarios(scenarios.map(adaptBackendScenario).filter(Boolean));
+      if (scenarios.length > 0) {
+        const active = scenarios.find((s) => s.status === 'ACTIVE') || scenarios[0];
+        const adapted = adaptBackendScenario(active);
+        setActiveScenarioId(adapted.id);
+        setHorizonMonths(adapted.horizonMonths);
+      }
+      setDepartments(deptRes?.data?.departments || deptRes?.data?.items || []);
+      setWorkforceSkills(workforceRes?.data?.skills || workforceRes?.data?.items || []);
+      setFutureSkills(futureRes?.data?.futureSkills || futureRes?.data?.items || []);
+    } catch (err) {
+      setLoadError(err?.message || 'Unable to load workforce planning telemetry.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchPlanningData();
+  }, [fetchPlanningData]);
+
+  const effectiveOrgData = useMemo(() => {
+    const deptMap =
+      departments.length > 0
+        ? adaptBackendDepartmentsMap(departments)
+        : onboardingData.workforce?.departments || {};
+
+    const adaptedCurrent =
+      workforceSkills.length > 0
+        ? adaptBackendWorkforceSkills(workforceSkills)
+        : onboardingData.currentSkills || [];
+
+    const adaptedFuture =
+      futureSkills.length > 0
+        ? adaptBackendFutureSkills(futureSkills)
+        : onboardingData.futureSkills || [];
+
+    return {
+      ...onboardingData,
+      company: onboardingData.company || {},
+      workforce: {
+        ...(onboardingData.workforce || {}),
+        departments: deptMap,
+        totalEmployees:
+          planningOverview?.totalHeadcount ??
+          Object.values(deptMap).reduce((acc, v) => acc + (Number(v) || 0), 0),
+      },
+      currentSkills: adaptedCurrent,
+      futureSkills: adaptedFuture,
+    };
+  }, [departments, workforceSkills, futureSkills, onboardingData, planningOverview]);
+
   const activeScenario = useMemo(() => {
+    const fromBackend = backendScenarios.find((s) => s.id === activeScenarioId) || backendScenarios[0];
+    if (fromBackend) {
+      const override = storedConfig?.customScenarios?.[fromBackend.id];
+      return override ? { ...fromBackend, ...override } : fromBackend;
+    }
     const base = getPlanningScenarioById(activeScenarioId);
-    if (storedConfig?.customScenarios && storedConfig.customScenarios[activeScenarioId]) {
-      return {
-        ...base,
-        ...storedConfig.customScenarios[activeScenarioId],
-      };
+    if (storedConfig?.customScenarios?.[activeScenarioId]) {
+      return { ...base, ...storedConfig.customScenarios[activeScenarioId] };
     }
     return base;
-  }, [activeScenarioId, storedConfig]);
+  }, [activeScenarioId, backendScenarios, storedConfig]);
 
-  // Derived Metrics & Calculations
   const scenarioMetrics = useMemo(() => {
-    return calculateScenarioMetrics(activeScenario, horizonMonths, effectiveOrgData);
-  }, [activeScenario, horizonMonths, effectiveOrgData]);
+    const calculated = calculateScenarioMetrics(activeScenario, horizonMonths, effectiveOrgData);
+    if (planningOverview && departments.length === 0 && Object.keys(effectiveOrgData.workforce.departments || {}).length === 0) {
+      return {
+        ...calculated,
+        currentHeadcount: Number(planningOverview.totalHeadcount || 0),
+        projectedHeadcount: Number(planningOverview.projectedHeadcount || 0),
+        totalHeadcountDelta: Number(planningOverview.capacityGap || 0),
+      };
+    }
+    return calculated;
+  }, [activeScenario, horizonMonths, effectiveOrgData, planningOverview, departments.length]);
 
   const departmentProjections = useMemo(() => {
+    if (
+      planningOverview?.departmentProjections?.length > 0 &&
+      Object.keys(effectiveOrgData.workforce.departments || {}).length === 0
+    ) {
+      return planningOverview.departmentProjections.map((d) => ({
+        department: d.name,
+        currentHeadcount: d.currentHeadcount,
+        projectedHeadcount: d.projectedHeadcount,
+        difference: d.headcountGap >= 0 ? `+${d.headcountGap}` : `${d.headcountGap}`,
+        differenceNum: d.headcountGap,
+        priorityCapability: `${d.name} Capability Expansion`,
+        potentialAction: 'Structured Upskilling & Hiring Mix',
+      }));
+    }
+    if (Object.keys(effectiveOrgData.workforce.departments || {}).length === 0) {
+      return [];
+    }
     return calculateDepartmentProjections(activeScenario, horizonMonths, effectiveOrgData);
-  }, [activeScenario, horizonMonths, effectiveOrgData]);
+  }, [activeScenario, horizonMonths, effectiveOrgData, planningOverview]);
 
   const insights = useMemo(() => {
+    if (planningOverview?.planningSignals?.length > 0) {
+      return planningOverview.planningSignals.map((sig, idx) => ({
+        id: `backend-signal-${idx}`,
+        type: sig.level === 'HIGH' ? 'warning' : sig.level === 'POSITIVE' ? 'success' : 'info',
+        title: sig.message,
+        detail: planningOverview.methodologyNote || 'Derived from persisted organization workforce telemetry.',
+        tag: sig.type || 'Workforce Signal',
+      }));
+    }
     return generateWorkforcePlanningInsights(activeScenario, scenarioMetrics);
-  }, [activeScenario, scenarioMetrics]);
+  }, [activeScenario, scenarioMetrics, planningOverview]);
 
-  // Handlers
-  const handleHorizonChange = (months) => {
+  const handleHorizonChange = async (months) => {
     setHorizonMonths(months);
     const updated = {
       ...(storedConfig || {}),
@@ -109,17 +209,68 @@ export const WorkforcePlanningPage = () => {
     };
     try {
       localStorage.setItem(STORAGE_KEY_WORKFORCE_PLANNING, JSON.stringify(updated));
-    } catch (e) {
-      console.warn('Failed to save horizon to localStorage:', e);
+    } catch {
+      // Ignore UI cache errors
     }
     setStoredConfig(updated);
+
+    if (UUID_REGEX.test(activeScenario.id)) {
+      try {
+        await api.organization.updateScenario(activeScenario.id, {
+          planningHorizon: horizonMonthsToEnum(months),
+          targetTimeline: `${months} Months`,
+        });
+        await fetchPlanningData();
+      } catch (err) {
+        addToast({
+          title: 'Horizon Saved Locally Only',
+          message: err?.message || 'Unable to sync horizon change to backend.',
+          type: 'warning',
+          duration: 3000,
+        });
+      }
+    }
   };
 
-  const handleSaveConfiguration = (customizedScenario) => {
+  const handleSaveConfiguration = async (customizedScenario) => {
+    const newMonths = customizedScenario.horizonMonths || horizonMonths;
+    const growthPct = Math.round((customizedScenario.growthRate || 0.15) * 100);
+    const demandPct = Math.round(((customizedScenario.skillDemandMultiplier || 1.2) - 1) * 100);
+
+    try {
+      const payload = {
+        name: customizedScenario.name || 'Organization Planning Scenario',
+        description: customizedScenario.description || 'Calibrated workforce planning scenario',
+        planningHorizon: horizonMonthsToEnum(newMonths),
+        workforceGrowthPct: growthPct,
+        skillDemandChangePct: demandPct,
+        hiringCapacity: Math.max(0, Math.round(((customizedScenario.defaultActionMix?.hiring || 35) / 100) * 20)),
+        developmentCapacity: Math.max(0, Math.round(((customizedScenario.defaultActionMix?.upskilling || 45) / 100) * 20)),
+        targetTimeline: `${newMonths} Months`,
+      };
+
+      if (UUID_REGEX.test(customizedScenario.id)) {
+        await api.organization.updateScenario(customizedScenario.id, payload);
+      } else {
+        const res = await api.organization.createScenario(payload);
+        if (res?.data?.id) {
+          setActiveScenarioId(res.data.id);
+        }
+      }
+      await fetchPlanningData();
+    } catch (err) {
+      addToast({
+        title: 'Backend Sync Notice',
+        message: err?.message || 'Scenario saved locally in UI state.',
+        type: 'warning',
+        duration: 3500,
+      });
+    }
+
     const updated = {
       ...(storedConfig || {}),
       activeScenarioId: customizedScenario.id,
-      horizonMonths: customizedScenario.horizonMonths || horizonMonths,
+      horizonMonths: newMonths,
       customScenarios: {
         ...(storedConfig?.customScenarios || {}),
         [customizedScenario.id]: customizedScenario,
@@ -127,18 +278,32 @@ export const WorkforcePlanningPage = () => {
     };
     try {
       localStorage.setItem(STORAGE_KEY_WORKFORCE_PLANNING, JSON.stringify(updated));
-    } catch (e) {
-      console.warn('Failed to save configuration to localStorage:', e);
+    } catch {
+      // Ignore UI cache errors
     }
     setStoredConfig(updated);
+    setHorizonMonths(newMonths);
   };
 
   return (
     <OrganizationLayout activeRoute="/organization/planning">
       <div className="space-y-6 pb-12">
+        {loadError && (
+          <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-between gap-3 text-xs text-amber-900">
+            <span className="flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+              {loadError}
+            </span>
+            <Button variant="outline" size="xs" onClick={fetchPlanningData} className="cursor-pointer shrink-0">
+              <RefreshCw className="w-3 h-3 mr-1" />
+              Retry
+            </Button>
+          </div>
+        )}
+
         {/* Planning Header */}
         <PlanningHeader
-          companyName={effectiveOrgData.company?.name || 'TechNova Solutions'}
+          companyName={effectiveOrgData.company?.name || 'Organization Workspace'}
           selectedScenario={activeScenario}
           selectedHorizonMonths={horizonMonths}
           onHorizonChange={handleHorizonChange}

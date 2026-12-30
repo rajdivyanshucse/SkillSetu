@@ -15,6 +15,8 @@ export const createMemberSchema = {
     department: z.string().trim().max(100).optional(),
     role: z.string().trim().max(50).default('MEMBER'),
     accessLevel: z.enum(['Viewer', 'Editor', 'Admin', 'Owner', 'VIEWER', 'EDITOR', 'ADMIN', 'OWNER']).optional(),
+    status: z.enum(['ACTIVE', 'PENDING']).optional(),
+    sendInvite: z.boolean().optional(),
   }).refine((data) => data.userId || data.email, {
     message: 'Either userId or email must be provided to add a member',
   }),

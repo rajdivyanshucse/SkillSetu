@@ -10,6 +10,10 @@ export const createOrganizationSchema = {
     location: z.string().trim().max(100).optional(),
     description: z.string().trim().max(2000).optional(),
     website: z.string().trim().url('Invalid website URL format').optional().or(z.literal('')),
+    organizationType: z.string().trim().max(100).optional(),
+    onboardingCompleted: z.boolean().optional(),
+    onboardingCompletedAt: z.string().datetime().optional().nullable(),
+    onboardingMetadata: z.record(z.any()).optional(),
   }).refine((data) => data.companySize || data.size, {
     message: 'Company size is required',
   }),
@@ -26,6 +30,10 @@ export const updateOrganizationSchema = {
     description: z.string().trim().max(2000).optional(),
     website: z.string().trim().url('Invalid website URL format').optional().or(z.literal('')),
     status: z.enum(['ACTIVE', 'INACTIVE', 'PENDING']).optional(),
+    organizationType: z.string().trim().max(100).optional(),
+    onboardingCompleted: z.boolean().optional(),
+    onboardingCompletedAt: z.string().datetime().optional().nullable(),
+    onboardingMetadata: z.record(z.any()).optional(),
   }),
 };
 

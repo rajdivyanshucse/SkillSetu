@@ -16,6 +16,23 @@ router.use(authenticate);
 router.use(requireAccountType('ORGANIZATION'));
 
 router.get(
+  '/invitations/mine',
+  organizationMemberController.getMyInvitations
+);
+
+router.post(
+  '/invitations/:memberId/accept',
+  validate(memberParamSchema),
+  organizationMemberController.acceptInvitation
+);
+
+router.post(
+  '/invitations/:memberId/reject',
+  validate(memberParamSchema),
+  organizationMemberController.rejectInvitation
+);
+
+router.get(
   '/',
   requireOrganizationAccess('Viewer'),
   validate(listMembersQuerySchema),
