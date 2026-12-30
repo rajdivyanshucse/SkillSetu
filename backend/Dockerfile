@@ -36,4 +36,4 @@ ENV PORT=5000 \
 HEALTHCHECK --interval=10s --timeout=5s --start-period=15s --retries=3 \
   CMD node -e "require('http').get('http://localhost:' + (process.env.PORT || 5000) + '/health', (res) => { process.exit(res.statusCode === 200 ? 0 : 1); }).on('error', () => process.exit(1));"
 
-CMD ["sh", "-c", "npx prisma migrate deploy && node src/server.js"]
+CMD ["sh", "-c", "case \"$DATABASE_URL\" in postgres://*|postgresql://*) npx prisma migrate deploy ;; esac && node src/server.js"]

@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
 import env from './env.js';
+import { ApiError } from '../utils/apiError.js';
 import {
   isMongoConfigured,
   checkMongoConnection,
@@ -90,6 +91,12 @@ class MemoryStore {
     return crypto.randomUUID();
   }
 
+  _seedUuid(seedKey) {
+    const hex = crypto.createHash('sha256').update(`skillsetu_seed:${seedKey}`).digest('hex');
+    const variantByte = ((parseInt(hex.slice(16, 18), 16) & 0x3f) | 0x80).toString(16).padStart(2, '0');
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-${variantByte}${hex.slice(18, 20)}-${hex.slice(20, 32)}`;
+  }
+
   _seedInitialCatalog() {
     const getSkillId = (name) => {
       for (const s of this.skills.values()) {
@@ -130,8 +137,8 @@ class MemoryStore {
     ];
 
     seedSkillsData.forEach((s) => {
-      const id = this.uuid();
       const norm = s.name.toLowerCase().replace(/[^a-z0-9]/g, '-');
+      const id = this._seedUuid(`skill:${norm}`);
       this.skills.set(id, {
         id,
         name: s.name,
@@ -185,8 +192,8 @@ class MemoryStore {
     ];
 
     seedRolesData.forEach((r) => {
-      const roleId = this.uuid();
       const normRole = r.name.toLowerCase().replace(/[^a-z0-9]/g, '-');
+      const roleId = this._seedUuid(`role:${normRole}`);
       this.roles.set(roleId, {
         id: roleId,
         name: r.name,
@@ -207,7 +214,7 @@ class MemoryStore {
           }
         }
         if (skillId) {
-          const rsId = this.uuid();
+          const rsId = this._seedUuid(`roleSkill:${normRole}:${rs.skillName.toLowerCase()}`);
           this.roleSkills.set(rsId, {
             id: rsId,
             roleId,
@@ -259,8 +266,8 @@ class MemoryStore {
       },
     ];
 
-    seedOpportunities.forEach((opp) => {
-      const oppId = this.uuid();
+    seedOpportunities.forEach((opp, idx) => {
+      const oppId = this._seedUuid(`opportunity:${idx}:${opp.title}`);
       this.opportunities.set(oppId, {
         id: oppId,
         organizationId: null,
@@ -279,7 +286,7 @@ class MemoryStore {
       });
 
       // Compensation
-      const compId = this.uuid();
+      const compId = this._seedUuid(`advComp:${idx}:${opp.title}`);
       this.advertisedCompensations.set(compId, {
         id: compId,
         opportunityId: oppId,
@@ -320,8 +327,8 @@ class MemoryStore {
       },
     ];
 
-    seedLearningPaths.forEach((lp) => {
-      const pathId = this.uuid();
+    seedLearningPaths.forEach((lp, pathIdx) => {
+      const pathId = this._seedUuid(`learningPath:${pathIdx}:${lp.title}`);
       this.learningPaths.set(pathId, {
         id: pathId,
         title: lp.title,
@@ -335,7 +342,7 @@ class MemoryStore {
       });
 
       lp.resources.forEach((r, idx) => {
-        const resId = this.uuid();
+        const resId = this._seedUuid(`learningResource:${pathIdx}:${idx}:${r.title}`);
         this.learningResources.set(resId, {
           id: resId,
           moduleId: null,
@@ -386,11 +393,12 @@ class MemoryStore {
       updatedAt: new Date(),
     });
 
-    this.organizationMembers.set(orgUserId, {
+    this.organizationMembers.set(`${orgUserId}_${orgId}`, {
       id: orgProfileId,
       userId: orgUserId,
       organizationId: orgId,
       role: 'OWNER',
+      accessLevel: 'Owner',
       title: 'Platform Administrator',
       status: 'ACTIVE',
       createdAt: new Date(),
@@ -428,7 +436,7 @@ class MemoryStore {
     orgSkillsSeed.forEach((item) => {
       const sId = getSkillId(item.skillName);
       if (sId) {
-        const id = this.uuid();
+        const id = this._seedUuid(`orgSkill:${orgId}:${item.skillName.toLowerCase()}`);
         this.organizationSkills.set(`${orgId}_${sId}`, {
           id,
           organizationId: orgId,
@@ -454,7 +462,7 @@ class MemoryStore {
     futureSkillsSeed.forEach((item) => {
       const sId = getSkillId(item.skillName);
       if (sId) {
-        const id = this.uuid();
+        const id = this._seedUuid(`futureSkill:${orgId}:${item.skillName.toLowerCase()}:${item.planningHorizon}`);
         this.futureSkills.set(`${orgId}_${sId}_${item.planningHorizon}`, {
           id,
           organizationId: orgId,
@@ -627,9 +635,9 @@ class MemoryStore {
     ];
 
     seedCandidateData.forEach((cand) => {
-      const uId = this.uuid();
-      const pId = this.uuid();
       const email = `${cand.fullName.toLowerCase().replace(/\s+/g, '.')}@candidate.example.com`;
+      const uId = this._seedUuid(`candidateUser:${email}`);
+      const pId = this._seedUuid(`candidateProfile:${email}`);
 
       this.users.set(uId, {
         id: uId,
@@ -666,7 +674,7 @@ class MemoryStore {
       cand.skills.forEach((sk) => {
         const sId = getSkillId(sk.name);
         if (sId) {
-          const usId = this.uuid();
+          const usId = this._seedUuid(`candidateSkill:${pId}:${sk.name.toLowerCase()}`);
           this.userSkills.set(`${pId}_${sId}`, {
             id: usId,
             profileId: pId,
@@ -680,8 +688,8 @@ class MemoryStore {
         }
       });
 
-      cand.experiences.forEach((exp) => {
-        const expId = this.uuid();
+      cand.experiences.forEach((exp, expIdx) => {
+        const expId = this._seedUuid(`candidateExp:${pId}:${expIdx}`);
         this.experiences.set(expId, {
           id: expId,
           profileId: pId,
@@ -740,7 +748,7 @@ class MemoryStore {
 
       demandQuarters.forEach((period, idx) => {
         const baseCount = counts[idx] || 50;
-        const obsId = this.uuid();
+        const obsId = this._seedUuid(`skillDemandObs:${skillName}:${period}`);
         this.skillDemandObservations.set(obsId, {
           id: obsId,
           skillId,
@@ -765,7 +773,7 @@ class MemoryStore {
 
       demandQuarters.forEach((period, idx) => {
         const baseCount = counts[idx] || 60;
-        const obsId = this.uuid();
+        const obsId = this._seedUuid(`roleDemandObs:${roleName}:${period}`);
         this.roleDemandObservations.set(obsId, {
           id: obsId,
           roleId,
@@ -4756,13 +4764,19 @@ class MemoryStore {
   };
 }
 
-const memoryStore = new MemoryStore();
+let memoryStore = new MemoryStore();
+
+export const resetMemoryStoreForTestRestart = () => {
+  memoryStore = new MemoryStore();
+  return memoryStore;
+};
 
 /**
- * Creates a smart hybrid client that delegates to Prisma when Postgres is reachable,
- * and falls back gracefully to in-memory store when local Postgres is unreachable.
+ * Creates a smart hybrid client that delegates to PostgreSQL (via Prisma) when reachable,
+ * routes to MongoDB adapter when MONGODB_URI is configured, fails closed in production if
+ * neither persistent database is available, and uses MemoryStore only in dev/test.
  */
-function createSmartDbClient(realClient, fallbackStore) {
+function createSmartDbClient(realClient, getFallbackStore) {
   const hasValidPostgresUrl = /^postgres(ql)?:\/\//i.test(env.databaseUrl);
   const isLoopbackPostgresUrl =
     !hasValidPostgresUrl ||
@@ -4775,13 +4789,12 @@ function createSmartDbClient(realClient, fallbackStore) {
     !hasValidPostgresUrl || isVercelLoopbackDb || preferMongoDirectly || (env.isProduction && isLoopbackPostgresUrl)
       ? false
       : null;
-  let hasWarnedProductionMemoryFallback = false;
 
-  const warnProductionMemoryFallbackOnce = () => {
-    if (env.isProduction && !isMongoConfigured() && !hasWarnedProductionMemoryFallback) {
-      hasWarnedProductionMemoryFallback = true;
-      console.warn(
-        '[DB] Production database is not configured or unreachable; ephemeral MemoryStore is active and data will not persist across restarts or serverless invocations.'
+  const ensureProductionPersistence = () => {
+    if (env.isProduction && !isMongoConfigured()) {
+      throw ApiError.serviceUnavailable(
+        'Persistent database is not configured or unreachable in production (set MONGODB_URI or a managed PostgreSQL DATABASE_URL). Ephemeral MemoryStore fallback is disabled in production.',
+        'DATABASE_UNAVAILABLE'
       );
     }
   };
@@ -4789,7 +4802,8 @@ function createSmartDbClient(realClient, fallbackStore) {
   const wrapModelMethod = (modelName, methodName) => {
     return async (...args) => {
       const invokeFallback = async () => {
-        warnProductionMemoryFallbackOnce();
+        ensureProductionPersistence();
+        const fallbackStore = getFallbackStore();
         const execFallback = async () => {
           if (fallbackStore[modelName]?.[methodName]) {
             return fallbackStore[modelName][methodName](...args);
@@ -4832,6 +4846,8 @@ function createSmartDbClient(realClient, fallbackStore) {
   const proxy = {
     $transaction: async (fn) => {
       const runFallbackTx = () => {
+        ensureProductionPersistence();
+        const fallbackStore = getFallbackStore();
         if (isMongoConfigured()) {
           return runTransactionWithMongoSync(fallbackStore, (txStore) =>
             typeof fn === 'function' ? fn(txStore) : fallbackStore.$transaction(fn)
@@ -4861,6 +4877,7 @@ function createSmartDbClient(realClient, fallbackStore) {
     },
     $queryRaw: async (...args) => {
       if (isPostgresAvailable === false) {
+        ensureProductionPersistence();
         const sqlText = Array.isArray(args[0]) ? args[0].join('') : String(args[0] || '');
         if (/SELECT\s+1/i.test(sqlText)) {
           return [{ health_check: 1 }];
@@ -4878,6 +4895,7 @@ function createSmartDbClient(realClient, fallbackStore) {
           err.code === 'P1001'
         ) {
           isPostgresAvailable = false;
+          ensureProductionPersistence();
           const sqlText = Array.isArray(args[0]) ? args[0].join('') : String(args[0] || '');
           if (/SELECT\s+1/i.test(sqlText)) {
             return [{ health_check: 1 }];
@@ -4959,7 +4977,7 @@ function createSmartDbClient(realClient, fallbackStore) {
   return proxy;
 }
 
-export const prisma = createSmartDbClient(rawPrisma, memoryStore);
+export const prisma = createSmartDbClient(rawPrisma, () => memoryStore);
 
 /**
  * Checks database connectivity safely without throwing unhandled exceptions.
@@ -4971,12 +4989,13 @@ export const checkDbConnection = async () => {
     !hasValidPostgresUrl ||
     env.databaseUrl.includes('localhost') ||
     env.databaseUrl.includes('127.0.0.1');
+  const ephemeralState = env.isProduction ? 'unavailable' : 'ephemeral_memory';
 
   if (env.mongodbUri && isLoopbackPostgresUrl) {
     const mongoHealth = await checkMongoConnection();
     return {
       ...mongoHealth,
-      persistence: mongoHealth.status === 'connected' ? 'persistent' : 'ephemeral_memory',
+      persistence: mongoHealth.status === 'connected' ? 'persistent' : ephemeralState,
     };
   }
 
@@ -4985,13 +5004,13 @@ export const checkDbConnection = async () => {
       const mongoHealth = await checkMongoConnection();
       return {
         ...mongoHealth,
-        persistence: mongoHealth.status === 'connected' ? 'persistent' : 'ephemeral_memory',
+        persistence: mongoHealth.status === 'connected' ? 'persistent' : ephemeralState,
       };
     }
     return {
       provider: 'postgresql',
       status: 'unconfigured',
-      persistence: 'ephemeral_memory',
+      persistence: ephemeralState,
       message: 'No persistent production database is configured (set MONGODB_URI or managed DATABASE_URL)',
     };
   }
@@ -5013,13 +5032,13 @@ export const checkDbConnection = async () => {
       const mongoHealth = await checkMongoConnection();
       return {
         ...mongoHealth,
-        persistence: mongoHealth.status === 'connected' ? 'persistent' : 'ephemeral_memory',
+        persistence: mongoHealth.status === 'connected' ? 'persistent' : ephemeralState,
       };
     }
     return {
       provider: 'postgresql',
       status: 'disconnected',
-      persistence: 'ephemeral_memory',
+      persistence: ephemeralState,
       error: error.message || 'Unable to establish database connection',
     };
   }

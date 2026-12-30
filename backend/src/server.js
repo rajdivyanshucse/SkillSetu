@@ -1,20 +1,34 @@
 import http from 'node:http';
 import app from './app.js';
-import env from './config/env.js';
+import env, { getProductionConfigErrors } from './config/env.js';
 import logger from './utils/logger.js';
-import prisma from './config/db.js';
+import prisma, { checkDbConnection } from './config/db.js';
+import { closeMongoConnection } from './config/mongoStore.js';
 
 // Create HTTP server instance
 const server = http.createServer(app);
 
 // Start HTTP Server
-server.listen(env.port, () => {
+server.listen(env.port, async () => {
   const line = '═'.repeat(60);
+  const configErrors = getProductionConfigErrors();
+  const dbHealth = await checkDbConnection();
+
+  if (env.isProduction && (configErrors.length > 0 || dbHealth.status !== 'connected')) {
+    logger.error('[Server CRITICAL] Production startup database/config check failed', {
+      missingConfig: configErrors,
+      databaseStatus: dbHealth.status,
+      databaseProvider: dbHealth.provider,
+    });
+  }
+
   logger.info(`SkillSetu API Server Started Successfully on port ${env.port}`, {
     environment: env.nodeEnv,
     port: env.port,
     apiPrefix: env.apiPrefix,
     clientUrl: env.clientUrl,
+    databaseProvider: dbHealth.provider,
+    databaseStatus: dbHealth.status,
   });
   console.log(`\n${line}`);
   console.log(`  🚀 SkillSetu API Server Started Successfully`);
@@ -48,9 +62,10 @@ export const gracefulShutdown = async (signal) => {
   server.close(async () => {
     logger.info('[Server] HTTP connection listener closed.');
     try {
+      await closeMongoConnection();
       if (prisma?.$disconnect) {
         await prisma.$disconnect();
-        logger.info('[Server] PostgreSQL connection closed.');
+        logger.info('[Server] Database connections closed cleanly.');
       }
     } catch (dbErr) {
       logger.error(`[Server] Error closing database connection: ${dbErr.message}`);

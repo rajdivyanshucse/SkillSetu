@@ -8,27 +8,46 @@ const __dirname = path.dirname(__filename);
 // Load .env from backend root
 dotenv.config({ path: path.resolve(__dirname, '../../.env') });
 
+const rawDatabaseUrl = (process.env.DATABASE_URL || '').replace(/^["']|["']$/g, '').trim();
+const explicitMongoUri = (process.env.MONGODB_URI || process.env.MONGO_URI || '').replace(/^["']|["']$/g, '').trim();
+const isMongoInDatabaseUrl = /^mongodb(\+srv)?:\/\//i.test(rawDatabaseUrl);
+const effectiveMongoUri = explicitMongoUri || (isMongoInDatabaseUrl ? rawDatabaseUrl : '');
+const effectivePostgresUrl = isMongoInDatabaseUrl ? '' : rawDatabaseUrl;
+const isProductionEnv = process.env.NODE_ENV === 'production';
+
+if (isMongoInDatabaseUrl && !explicitMongoUri && process.env.NODE_ENV !== 'test') {
+  console.warn(
+    '[Config] Detected MongoDB URI in DATABASE_URL; routing persistence to MongoDB adapter. Set MONGODB_URI directly and reserve DATABASE_URL for PostgreSQL to avoid Prisma CLI validation warnings.'
+  );
+}
+
 const env = {
   port: Number.parseInt(process.env.PORT || '5000', 10),
   nodeEnv: process.env.NODE_ENV || 'development',
-  isProduction: process.env.NODE_ENV === 'production',
-  isDevelopment: process.env.NODE_ENV === 'development',
+  isProduction: isProductionEnv,
+  isDevelopment: (process.env.NODE_ENV || 'development') === 'development',
   isTest: process.env.NODE_ENV === 'test',
+  enableTestMongo: process.env.RUN_MONGO_INTEGRATION_TESTS === 'true',
   clientUrl: (process.env.CLIENT_URL || 'http://localhost:5173').replace(/\/+$/, '').trim(),
   corsOrigins: (process.env.CORS_ORIGINS || '')
     .split(',')
     .map((origin) => origin.replace(/\/+$/, '').trim())
     .filter(Boolean),
   apiPrefix: process.env.API_PREFIX || '/api/v1',
-  databaseUrl: (process.env.DATABASE_URL || '').replace(/^["']|["']$/g, '').trim(),
-  mongodbUri: (process.env.MONGODB_URI || process.env.MONGO_URI || '').replace(/^["']|["']$/g, '').trim(),
+  databaseUrl: effectivePostgresUrl,
+  mongodbUri: effectiveMongoUri,
   mongodbDbName: (process.env.MONGODB_DB_NAME || '').replace(/^["']|["']$/g, '').trim(),
+  databaseUrlMisconfiguredAsMongo: isMongoInDatabaseUrl && !explicitMongoUri,
 
-  // JWT & Auth Configuration
+  // JWT & Auth Configuration (no fallback defaults allowed in production)
   jwt: {
-    accessSecret: process.env.JWT_ACCESS_SECRET || 'skillsetu_jwt_access_fallback_secret_key_2026',
+    accessSecret:
+      process.env.JWT_ACCESS_SECRET ||
+      (isProductionEnv ? '' : 'skillsetu_jwt_access_fallback_secret_key_2026'),
     accessExpiresIn: process.env.JWT_ACCESS_EXPIRES_IN || '15m',
-    refreshSecret: process.env.JWT_REFRESH_SECRET || 'skillsetu_jwt_refresh_fallback_secret_key_2026',
+    refreshSecret:
+      process.env.JWT_REFRESH_SECRET ||
+      (isProductionEnv ? '' : 'skillsetu_jwt_refresh_fallback_secret_key_2026'),
     refreshExpiresIn: process.env.JWT_REFRESH_EXPIRES_IN || '7d',
   },
 
@@ -78,7 +97,9 @@ const env = {
   // AI Service Configuration (FastAPI)
   aiService: {
     url: process.env.AI_SERVICE_URL || 'http://127.0.0.1:8001',
-    apiKey: process.env.AI_SERVICE_API_KEY || 'sk-skillsetu-ai-dev-secret-key',
+    apiKey:
+      process.env.AI_SERVICE_API_KEY ||
+      (isProductionEnv ? '' : 'sk-skillsetu-ai-dev-secret-key'),
     timeoutMs: Number.parseInt(process.env.AI_TIMEOUT_MS || '5000', 10),
   },
 
@@ -100,12 +121,23 @@ if (Number.isNaN(env.port)) {
   env.port = 5000;
 }
 
+export const getProductionConfigErrors = () => {
+  if (!env.isProduction) return [];
+  const missingCritical = [];
+  const hasPostgres = /^postgres(ql)?:\/\//i.test(env.databaseUrl);
+  const isLoopbackPostgres =
+    hasPostgres && (env.databaseUrl.includes('localhost') || env.databaseUrl.includes('127.0.0.1'));
+  if (!env.mongodbUri && (!hasPostgres || isLoopbackPostgres)) {
+    missingCritical.push('MONGODB_URI or non-local PostgreSQL DATABASE_URL');
+  }
+  if (!env.jwt.accessSecret) missingCritical.push('JWT_ACCESS_SECRET');
+  if (!env.jwt.refreshSecret) missingCritical.push('JWT_REFRESH_SECRET');
+  return missingCritical;
+};
+
 // Production configuration integrity assertion
 if (env.isProduction) {
-  const missingCritical = [];
-  if (!env.databaseUrl && !env.mongodbUri) missingCritical.push('DATABASE_URL or MONGODB_URI');
-  if (!process.env.JWT_ACCESS_SECRET) missingCritical.push('JWT_ACCESS_SECRET');
-  if (!process.env.JWT_REFRESH_SECRET) missingCritical.push('JWT_REFRESH_SECRET');
+  const missingCritical = getProductionConfigErrors();
 
   if (missingCritical.length > 0) {
     console.error(`[Config CRITICAL] Missing required environment variables in production: ${missingCritical.join(', ')}`);
