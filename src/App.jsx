@@ -300,6 +300,7 @@ const AppRoutes = () => {
   // Phase 9, 10 & 11 Organization Workspace & Intelligence Routes
   const renderOrganizationRoute = () => {
     switch (currentPath) {
+      case '/organization/onboarding/start':
       case '/organization/onboarding':
         return <OrganizationOnboardingStartPage />;
       case '/organization/onboarding/company':
@@ -494,6 +495,7 @@ const AppRoutes = () => {
   // Phase 4 Individual Onboarding Routes
   const renderOnboardingRoute = () => {
     switch (currentPath) {
+      case '/onboarding/start':
       case '/onboarding':
         return <OnboardingStartPage />;
       case '/onboarding/profile':

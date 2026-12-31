@@ -364,9 +364,13 @@ const runSuite = async () => {
     process.exit(1);
   } finally {
     if (server) {
-      server.close();
+      await new Promise((resolve) => {
+        server.close(resolve);
+        server.closeAllConnections?.();
+      });
     }
   }
+  process.exit(failed > 0 ? 1 : 0);
 };
 
 runSuite();

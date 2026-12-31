@@ -21,7 +21,7 @@ const CIRCUIT_STATE = {
 class AiClient {
   constructor() {
     this.baseUrl = env.aiService?.url || 'http://127.0.0.1:8001';
-    this.apiKey = env.aiService?.apiKey || 'sk-skillsetu-ai-dev-secret-key';
+    this.apiKey = env.aiService?.apiKey || (env.isProduction ? '' : 'sk-skillsetu-ai-dev-secret-key');
     this.timeoutMs = env.aiService?.timeoutMs || 5000;
 
     // Circuit Breaker State
@@ -79,6 +79,14 @@ class AiClient {
    * @returns {Promise<Object>} JSON response body
    */
   async request(endpoint, options = {}) {
+    const activeApiKey = options.apiKey || this.apiKey;
+    if (env.isProduction && !activeApiKey && !endpoint.startsWith('/health')) {
+      throw ApiError.serviceUnavailable(
+        'AI service API key is not configured for production',
+        'AI_SERVICE_NOT_CONFIGURED'
+      );
+    }
+
     this._checkCircuit();
 
     const url = `${this.baseUrl.replace(/\/$/, '')}/${endpoint.replace(/^\//, '')}`;
@@ -96,7 +104,7 @@ class AiClient {
       const headers = {
         'Content-Type': 'application/json',
         Accept: 'application/json',
-        'X-AI-Service-Key': options.apiKey || this.apiKey,
+        ...(activeApiKey ? { 'X-AI-Service-Key': activeApiKey } : {}),
         ...(options.requestId ? { 'X-Request-Id': options.requestId } : {}),
         ...(options.headers || {}),
       };

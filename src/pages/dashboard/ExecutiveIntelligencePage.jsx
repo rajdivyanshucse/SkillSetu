@@ -23,6 +23,7 @@ import {
   Briefcase
 } from 'lucide-react';
 import { useRouter } from '../../router/Router';
+import { useAuth } from '../../context/AuthContext';
 import { DashboardLayout } from '../../components/dashboard/DashboardLayout';
 import { Card } from '../../components/ui/Card';
 import { Badge } from '../../components/ui/Badge';
@@ -32,6 +33,7 @@ import api from '../../services/api';
 
 export const ExecutiveIntelligencePage = () => {
   const { navigate } = useRouter();
+  const { user } = useAuth();
   const [loading, setLoading] = useState(true);
   const [selectedDisclaimersOpen, setSelectedDisclaimersOpen] = useState(false);
   const [provenanceFilter, setProvenanceFilter] = useState('ALL');
@@ -107,27 +109,59 @@ export const ExecutiveIntelligencePage = () => {
   ]);
 
   useEffect(() => {
-    // Attempt live API data fetch, fallback to robust deterministic baseline
+    // Attempt live API data fetch when authenticated, fallback cleanly to baseline for preview
     const fetchData = async () => {
+      if (!api.getToken()) {
+        setLoading(false);
+        return;
+      }
+
+      const isOrg = user?.accountType === 'ORGANIZATION';
       try {
         const [demandRes, emergingRes, recsRes] = await Promise.allSettled([
-          api.intelligence.getDemandSkills ? api.intelligence.getDemandSkills({ limit: 5 }) : null,
-          api.intelligence.getEmergingSkills ? api.intelligence.getEmergingSkills({ limit: 3 }) : null,
-          api.recommendations.getRecommendations ? api.recommendations.getRecommendations({ limit: 4 }) : null
+          isOrg
+            ? api.organization.getDemandSkills()
+            : (api.intelligence.getDemandSkills ? api.intelligence.getDemandSkills({ limit: 5 }) : null),
+          isOrg
+            ? api.organization.getDemandIntelligence()
+            : (api.intelligence.getEmergingSkills ? api.intelligence.getEmergingSkills({ limit: 3 }) : null),
+          isOrg
+            ? api.organization.getRecommendations({ limit: 4 })
+            : (api.recommendations.getRecommendations ? api.recommendations.getRecommendations({ limit: 4 }) : null),
         ]);
 
-        if (demandRes.status === 'fulfilled' && demandRes.value?.data?.skills) {
-          // enrich with real items if available
-          const fetched = demandRes.value.data.skills.map((s, idx) => ({
+        const demandRows =
+          demandRes.status === 'fulfilled'
+            ? (demandRes.value?.data?.skills || demandRes.value?.data?.risingSkills || [])
+            : [];
+        if (demandRows.length > 0) {
+          const fetched = demandRows.slice(0, 5).map((s) => ({
             name: s.skillName || s.name,
             score: s.demandScore || 85,
             velocity: s.growthRate ? `+${(s.growthRate * 100).toFixed(1)}%` : '+12.5%',
-            status: s.demandStatus || 'HIGH_DEMAND',
-            provenance: s.provenance || 'IMPORTED'
+            status: s.demandStatus || s.trendCategory || 'HIGH_DEMAND',
+            provenance: s.provenance || 'IMPORTED',
           }));
           if (fetched.length > 0) {
             setMarketData((prev) => ({ ...prev, risingSkills: fetched }));
           }
+        }
+
+        const emergingRows =
+          emergingRes.status === 'fulfilled'
+            ? (emergingRes.value?.data?.emergingSkills || emergingRes.value?.data?.skills || [])
+            : [];
+        if (emergingRows.length > 0) {
+          setMarketData((prev) => ({
+            ...prev,
+            emergingSkills: emergingRows.slice(0, 3).map((s) => ({
+              name: s.skillName || s.name,
+              growthRate: s.growthRate ? `+${(s.growthRate * 100).toFixed(1)}%` : '+20.0%',
+              category: s.category || 'Emerging Capability',
+              horizon: s.horizon || '6-12 Months',
+              provenance: s.provenance || 'DERIVED',
+            })),
+          }));
         }
 
         const liveRecs =
@@ -158,7 +192,7 @@ export const ExecutiveIntelligencePage = () => {
     };
 
     fetchData();
-  }, []);
+  }, [user?.accountType]);
 
   return (
     <DashboardLayout

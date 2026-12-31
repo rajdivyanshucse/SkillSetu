@@ -424,12 +424,16 @@ async function runTests() {
     process.exit(1);
   } finally {
     if (server) {
-      server.close();
+      await new Promise((resolve) => {
+        server.close(resolve);
+        server.closeAllConnections?.();
+      });
     }
     if (pythonProcess) {
       pythonProcess.kill();
     }
   }
+  process.exit(failed > 0 ? 1 : 0);
 }
 
 runTests();

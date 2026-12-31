@@ -195,10 +195,10 @@ class ApiClient {
   capabilities = {
     getIndividual: (params = {}) => {
       const q = new URLSearchParams(params).toString();
-      return this.request(`/capabilities/individual${q ? `?${q}` : ''}`);
+      return this.request(`/capabilities${q ? `?${q}` : ''}`);
     },
     getEvidence: () => this.request('/capabilities/evidence'),
-    linkEvidence: (data) => this.request('/capabilities/evidence/link', { method: 'POST', body: JSON.stringify(data) }),
+    linkEvidence: (data) => this.request('/capabilities/evidence', { method: 'POST', body: JSON.stringify(data) }),
     unlinkEvidence: (evidenceId) => this.request(`/capabilities/evidence/${evidenceId}`, { method: 'DELETE' }),
   };
 

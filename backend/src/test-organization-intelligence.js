@@ -999,15 +999,16 @@ const runTests = async () => {
     failedCount++;
   } finally {
     if (server) {
-      await new Promise((resolve) => server.close(resolve));
+      await new Promise((resolve) => {
+        server.close(resolve);
+        server.closeAllConnections?.();
+      });
     }
     console.log('\n===============================================================');
     console.log(`TEST RESULTS: ${passedCount} PASSED | ${failedCount} FAILED`);
     console.log('===============================================================\n');
 
-    if (failedCount > 0) {
-      process.exit(1);
-    }
+    process.exit(failedCount > 0 ? 1 : 0);
   }
 };
 

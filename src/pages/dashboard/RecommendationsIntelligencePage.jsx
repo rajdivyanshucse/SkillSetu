@@ -20,7 +20,9 @@ import {
   X
 } from 'lucide-react';
 import { useRouter } from '../../router/Router';
+import { useAuth } from '../../context/AuthContext';
 import { DashboardLayout } from '../../components/dashboard/DashboardLayout';
+import { OrganizationLayout } from '../../components/organization/OrganizationLayout';
 import { Card } from '../../components/ui/Card';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
@@ -192,8 +194,10 @@ const DEFAULT_RECOMMENDATIONS = [
 ];
 
 export const RecommendationsIntelligencePage = () => {
-  const { navigate } = useRouter();
+  const { navigate, currentPath } = useRouter();
+  const { user } = useAuth();
   const { addToast } = useToast();
+  const isOrgContext = currentPath?.startsWith('/organization') || user?.accountType === 'ORGANIZATION';
   const [recommendations, setRecommendations] = useState(DEFAULT_RECOMMENDATIONS);
   const [selectedCategory, setSelectedCategory] = useState('ALL');
   const [selectedPriority, setSelectedPriority] = useState('ALL');
@@ -228,15 +232,21 @@ export const RecommendationsIntelligencePage = () => {
       }
       setLoading(true);
       try {
-        const res = await api.recommendations.getRecommendations();
+        const res = isOrgContext
+          ? await api.organization.getRecommendations()
+          : await api.recommendations.getRecommendations();
         if (!isMounted) return;
         const rows = res?.recommendations || res?.data?.recommendations || [];
         if (rows.length > 0) {
           setRecommendations(rows.map(mapBackendRec));
           setIsLiveSource(true);
         } else {
-          // Auto-generate recommendations for newly registered users with none persisted yet
-          const genRes = await api.recommendations.generateRecommendations().catch(() => null);
+          // Auto-generate recommendations for newly registered accounts with none persisted yet
+          const genRes = (
+            isOrgContext
+              ? await api.organization.generateRecommendations().catch(() => null)
+              : await api.recommendations.generateRecommendations().catch(() => null)
+          );
           const generated = genRes?.recommendations || genRes?.data?.recommendations || [];
           if (isMounted && generated.length > 0) {
             setRecommendations(generated.map(mapBackendRec));
@@ -253,12 +263,14 @@ export const RecommendationsIntelligencePage = () => {
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [isOrgContext]);
 
   const handleRefreshRecommendations = async () => {
     setLoading(true);
     try {
-      const genRes = await api.recommendations.generateRecommendations({ forceRefresh: true });
+      const genRes = isOrgContext
+        ? await api.organization.generateRecommendations({ forceRefresh: true })
+        : await api.recommendations.generateRecommendations({ forceRefresh: true });
       const generated = genRes?.recommendations || genRes?.data?.recommendations || [];
       if (generated.length > 0) {
         setRecommendations(generated.map(mapBackendRec));
@@ -290,7 +302,9 @@ export const RecommendationsIntelligencePage = () => {
     const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
     try {
       if (isUuid && api.getToken()) {
-        if (newStatus === 'DISMISSED') {
+        if (isOrgContext) {
+          await api.organization.updateRecommendationStatus(id, newStatus);
+        } else if (newStatus === 'DISMISSED') {
           await api.recommendations.dismissRecommendation(id, 'NOT_RELEVANT');
         } else {
           await api.recommendations.updateRecommendationStatus(id, newStatus);
@@ -336,11 +350,16 @@ export const RecommendationsIntelligencePage = () => {
     }
   };
 
+  const LayoutComponent = isOrgContext ? OrganizationLayout : DashboardLayout;
+  const layoutProps = isOrgContext
+    ? { activeRoute: '/organization/recommendations' }
+    : {
+        activeRoute: '/dashboard/recommendations',
+        breadcrumbItems: [{ label: 'Intelligence OS' }, { label: 'Explainable Recommendations' }],
+      };
+
   return (
-    <DashboardLayout
-      activeRoute="/dashboard/recommendations"
-      breadcrumbItems={[{ label: 'Intelligence OS' }, { label: 'Explainable Recommendations' }]}
-    >
+    <LayoutComponent {...layoutProps}>
       <div className="space-y-6 max-w-7xl mx-auto">
         {/* HEADER */}
         <div className="bg-surface border border-surface-border rounded-lg p-6 shadow-subtle flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -646,7 +665,7 @@ export const RecommendationsIntelligencePage = () => {
           </div>
         )}
       </Modal>
-    </DashboardLayout>
+    </LayoutComponent>
   );
 };
 

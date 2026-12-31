@@ -59,7 +59,15 @@ const corsOptions = {
   },
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'Accept', 'X-Request-Id', 'X-Correlation-Id'],
+  allowedHeaders: [
+    'Content-Type',
+    'Authorization',
+    'X-Requested-With',
+    'Accept',
+    'X-Request-Id',
+    'X-Correlation-Id',
+    'X-Organization-Id',
+  ],
 };
 app.use((req, res, next) => {
   const origin = req.headers.origin;
