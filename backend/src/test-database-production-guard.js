@@ -104,6 +104,11 @@ await runCheck('3. Production mode blocks silent MemoryStore fallback (503 DATAB
       const port = server.address().port;
       const base = 'http://127.0.0.1:' + port;
       try {
+        const corsBad = await fetch(base + '/api/v1/health', {
+          method: 'OPTIONS',
+          headers: { Origin: 'https://unauthorized.example.com', 'Access-Control-Request-Method': 'GET' },
+        });
+        const corsBadJson = await corsBad.json().catch(() => null);
         const h = await fetch(base + '/api/v1/health');
         const hJson = await h.json();
         const r = await fetch(base + '/api/v1/health/ready');
@@ -120,6 +125,8 @@ await runCheck('3. Production mode blocks silent MemoryStore fallback (503 DATAB
         });
         const regJson = await reg.json();
         console.log(JSON.stringify({
+          corsBadStatus: corsBad.status,
+          corsBadCode: corsBadJson?.error?.code,
           healthStatus: h.status,
           healthOverall: hJson?.data?.status,
           dbPersistent: hJson?.data?.database?.persistent,
@@ -130,6 +137,7 @@ await runCheck('3. Production mode blocks silent MemoryStore fallback (503 DATAB
           regCode: regJson?.error?.code,
         }));
       } finally {
+        server.closeAllConnections?.();
         server.close();
       }
     `,
@@ -139,6 +147,8 @@ await runCheck('3. Production mode blocks silent MemoryStore fallback (503 DATAB
       JWT_REFRESH_SECRET: 'test-prod-refresh-secret-32-chars-minimum',
     }
   );
+  assert.equal(out.corsBadStatus, 403);
+  assert.equal(out.corsBadCode, 'CORS_ORIGIN_NOT_ALLOWED');
   assert.equal(out.healthStatus, 200);
   assert.equal(out.healthOverall, 'degraded');
   assert.equal(out.dbPersistent, false);

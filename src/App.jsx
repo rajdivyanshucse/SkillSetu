@@ -534,6 +534,7 @@ const AppRoutes = () => {
   switch (currentPath) {
     case '/login':
       return <LoginPage />;
+    case '/register':
     case '/signup':
       return <SignupSelectPage />;
     case '/signup/individual':

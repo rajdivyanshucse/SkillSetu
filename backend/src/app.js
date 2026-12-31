@@ -11,6 +11,7 @@ import errorHandler from './middleware/errorHandler.js';
 import v1Router from './routes/index.js';
 import { checkHealth, checkReadiness } from './controllers/health.controller.js';
 import { sendSuccess } from './utils/apiResponse.js';
+import { ApiError } from './utils/apiError.js';
 
 // Initialize Express application
 const app = express();
@@ -55,7 +56,7 @@ const corsOptions = {
       return callback(null, true);
     }
 
-    return callback(new Error(`Origin ${origin} not allowed by CORS`));
+    return callback(ApiError.forbidden(`Origin ${origin} not allowed by CORS`, 'CORS_ORIGIN_NOT_ALLOWED'));
   },
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
