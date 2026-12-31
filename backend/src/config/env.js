@@ -70,7 +70,7 @@ const env = {
     secure: process.env.SMTP_SECURE === 'true',
     user: (process.env.SMTP_USER || '').replace(/^["']|["']$/g, '').trim(),
     pass: (process.env.SMTP_PASS || '').replace(/^["']|["']$/g, '').trim(),
-    from: (process.env.EMAIL_FROM || 'SkillSetu Security <no-reply@skillsetu.com>').replace(/^["']|["']$/g, '').trim(),
+    from: (process.env.SMTP_FROM || process.env.EMAIL_FROM || 'SkillSetu Security <no-reply@skillsetu.com>').replace(/^["']|["']$/g, '').trim(),
   },
 
   // OTP Configuration

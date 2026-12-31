@@ -60,15 +60,17 @@ await runCheck('1. Production mode removes hardcoded JWT and AI fallback secrets
         hasAccess: Boolean(e.jwt.accessSecret),
         hasRefresh: Boolean(e.jwt.refreshSecret),
         hasAiKey: Boolean(e.aiService.apiKey),
+        smtpFrom: e.smtp.from,
         errors: mod.getProductionConfigErrors(),
       }));
     `,
-    { NODE_ENV: 'production' }
+    { NODE_ENV: 'production', SMTP_FROM: 'SkillSetu Auth <auth@skillsetu.example>' }
   );
   assert.equal(out.isProduction, true);
   assert.equal(out.hasAccess, false);
   assert.equal(out.hasRefresh, false);
   assert.equal(out.hasAiKey, false);
+  assert.equal(out.smtpFrom, 'SkillSetu Auth <auth@skillsetu.example>');
   assert.equal(out.errors.length, 3);
 });
 

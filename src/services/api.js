@@ -38,6 +38,13 @@ const resolveApiBaseUrl = () => {
   const isLoopbackUrl = (url) => /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(url);
 
   if (isRemoteHost) {
+    // Vercel hosts both the React SPA and Serverless API at /api/v1 unless external API routing is explicitly opted into
+    if (
+      window.location.hostname.endsWith('.vercel.app') &&
+      import.meta.env.VITE_USE_EXTERNAL_API !== 'true'
+    ) {
+      return '/api/v1';
+    }
     const remoteCandidate = candidates.find((url) => !isLoopbackUrl(url));
     if (remoteCandidate) return remoteCandidate;
     return '/api/v1';
